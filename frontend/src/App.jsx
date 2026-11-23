@@ -26,11 +26,14 @@ import DriverRegisterPage from './pages/driver/DriverRegisterPage';
 import DriverAuthPage from './pages/driver/DriverAuthPage';
 import DriverMonitoringPage from './pages/driver/DriverMonitoringPage';
 
+import ErrorBoundary from './components/common/ErrorBoundary';
+
 export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <Routes>
+        <ErrorBoundary>
+          <Routes>
           {/* Owner Authentication Routes */}
           <Route path="/owner/login" element={<OwnerLoginPage key="owner-login" />} />
           <Route path="/owner/register" element={<OwnerRegisterPage key="owner-register" />} />
@@ -66,8 +69,9 @@ export default function App() {
             <Route path="*" element={<Navigate to="/404" replace />} />
           </Route>
         </Routes>
-      </AuthProvider>
-    </BrowserRouter>
+      </ErrorBoundary>
+    </AuthProvider>
+  </BrowserRouter>
   );
 }
 

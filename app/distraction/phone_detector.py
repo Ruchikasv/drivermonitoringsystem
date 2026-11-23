@@ -23,7 +23,12 @@ from typing import Optional, Union, Tuple, List, Dict, Any
 import cv2
 import numpy as np
 import torch
-import torchvision.models.detection as detection_models
+try:
+    import torchvision.models.detection as detection_models
+    HAS_TORCHVISION = True
+except (ImportError, ModuleNotFoundError):
+    detection_models = None
+    HAS_TORCHVISION = False
 
 from app.distraction import config
 
@@ -74,6 +79,12 @@ class PhoneDetector:
     def _load_model(self) -> None:
         """Load pretrained SSDLite320 MobileNetV3 model."""
         if self._loaded and self._model is not None:
+            return
+
+        if not HAS_TORCHVISION or detection_models is None:
+            logger.info("Torchvision detection models not installed; phone detector running in fallback mode.")
+            self._model = None
+            self._loaded = False
             return
 
         try:

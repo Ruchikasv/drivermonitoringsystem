@@ -694,6 +694,9 @@ class MQ3SerialReader:
             self._current_state = STATE_NORMAL
         self._clear_lockout_from_db()
 
+    # Alias for test setups
+    reset_state = reset_state_for_testing
+
 
 # Global singleton serial reader instance
 mq3_serial_reader = MQ3SerialReader()

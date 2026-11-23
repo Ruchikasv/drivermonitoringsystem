@@ -36,9 +36,12 @@ def driver_to_dict(driver, vehicle_repo, monitoring_repo):
             "assigned_at": assignment.assigned_at,
         }
 
-    # Determine driver status strictly from genuine active monitoring sessions
-    active_session = monitoring_repo.get_active_session_by_driver(driver.driver_id, owner_id=driver.owner_id)
-    status = "ON_ROUTE" if active_session is not None else "OFF_DUTY"
+    # Determine driver status strictly from genuine active or paused monitoring sessions
+    live_session = monitoring_repo.get_live_session_by_driver(driver.driver_id, owner_id=driver.owner_id)
+    if live_session is not None:
+        status = "PAUSED" if live_session.status == "PAUSED" else "ON_ROUTE"
+    else:
+        status = "OFF_DUTY"
 
     # Compute real metrics from monitoring DB
     safety_rating = monitoring_repo.get_safety_rating(driver.driver_id, owner_id=driver.owner_id)

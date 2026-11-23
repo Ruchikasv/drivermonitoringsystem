@@ -108,6 +108,7 @@ class RegisterRequest(BaseModel):
     phone: Optional[str] = None
     email: Optional[str] = None
     license_no: Optional[str] = None
+    owner_id: Optional[int] = None
 
 
 class RegisterResponse(BaseModel):
@@ -118,6 +119,7 @@ class RegisterResponse(BaseModel):
 
 class AuthenticateRequest(BaseModel):
     frame_b64: str                     # single base64 JPEG frame
+    owner_id: Optional[int] = None     # Fleet tenant context
 
 
 class AuthenticateResponse(BaseModel):
@@ -158,32 +160,32 @@ def register_driver(
 
     logger.info("[AUTH REGISTER] face samples received: %d frames", len(body.frames_b64))
 
-    repo = DriverRepository(conn)
-    owner_id = current_owner.owner_id if current_owner else None
+    # 1. Ensure model is loaded and ready
+    detector = _get_detector()
+    logger.info("[AUTH REGISTER] face model ready")
 
-    # 1. Check duplicate license number if provided (tenant-scoped)
+    repo = DriverRepository(conn)
+    owner_id = current_owner.owner_id if current_owner else body.owner_id
+
+    if owner_id is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Fleet tenant context (owner_id) is required to register a driver.",
+        )
+
+    # 2. Check duplicate license number if provided (strictly tenant-scoped)
     if body.license_no and body.license_no.strip():
         lic = body.license_no.strip()
-        if owner_id is not None:
-            existing_by_lic = conn.execute(
-                "SELECT * FROM drivers WHERE LOWER(license_no) = LOWER(?) AND is_active = 1 AND owner_id = ?",
-                (lic, owner_id)
-            ).fetchone()
-        else:
-            existing_by_lic = conn.execute(
-                "SELECT * FROM drivers WHERE LOWER(license_no) = LOWER(?) AND is_active = 1",
-                (lic,)
-            ).fetchone()
+        existing_by_lic = conn.execute(
+            "SELECT * FROM drivers WHERE LOWER(license_no) = LOWER(?) AND is_active = 1 AND owner_id = ?",
+            (lic, owner_id)
+        ).fetchone()
         if existing_by_lic:
             logger.warning("[AUTH REGISTER] duplicate license_no '%s' matches driver_id %s for owner %s", lic, existing_by_lic["driver_id"], owner_id)
             raise HTTPException(
                 status_code=409,
-                detail=f"Driving license '{lic}' is already registered to driver '{existing_by_lic['name']}' (ID #{existing_by_lic['driver_id']}).",
+                detail=f"Driving license '{lic}' is already registered to driver '{existing_by_lic['name']}' (ID #{existing_by_lic['driver_id']}) in this fleet.",
             )
-
-    # 2. Ensure model is loaded and ready
-    detector = _get_detector()
-    logger.info("[AUTH REGISTER] face model ready")
 
     # 3. Process frames and extract embeddings
     embeddings = []
@@ -248,14 +250,24 @@ def register_driver(
 
 
 @router.post("/authenticate", response_model=AuthenticateResponse)
-def authenticate_driver(body: AuthenticateRequest, conn=Depends(_get_db)):
+def authenticate_driver(
+    body: AuthenticateRequest,
+    conn=Depends(_get_db),
+    current_owner: Optional[OwnerRecord] = Depends(get_optional_owner),
+):
     """
-    Authenticate a driver from a single captured frame.
+    Authenticate a driver from a single captured frame strictly scoped to the tenant.
 
-    Extracts an ArcFace embedding from the frame and compares it against all
-    stored drivers.  Returns the best match above threshold with the driver's
-    current vehicle assignment and initiates an active monitoring session token.
+    Extracts an ArcFace embedding from the frame and compares it against stored
+    drivers belonging strictly to the authenticated or requested fleet owner.
     """
+    tenant_owner_id = current_owner.owner_id if current_owner else body.owner_id
+    if tenant_owner_id is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Fleet tenant context (owner_id) is required for driver authentication.",
+        )
+
     frame = _decode_frame(body.frame_b64)
     detector = _get_detector()
     face = detector.detect_single_face(frame)
@@ -269,18 +281,20 @@ def authenticate_driver(body: AuthenticateRequest, conn=Depends(_get_db)):
         )
 
     repo = DriverRepository(conn)
-    all_drivers = repo.get_all_drivers()
+    all_drivers = repo.get_all_drivers(owner_id=tenant_owner_id)
 
     if not all_drivers:
-        raise HTTPException(status_code=404, detail="No drivers registered in the system")
+        raise HTTPException(
+            status_code=404,
+            detail="No active drivers registered under this fleet operator.",
+        )
 
     auth_result = find_best_match(emb, all_drivers)
 
     if not auth_result.is_match:
         raise HTTPException(
             status_code=401,
-            detail="Face not recognised. Please ensure your face is fully visible "
-                   "or register first.",
+            detail="Face not recognised in this fleet operator's drivers. Please ensure your face is fully visible or register first.",
         )
 
     driver_id = auth_result.driver_id
@@ -291,8 +305,7 @@ def authenticate_driver(body: AuthenticateRequest, conn=Depends(_get_db)):
     from app.database.vehicle_repository import VehicleRepository
     from app.database.monitoring_repository import MonitoringRepository
 
-    matched_driver = repo.get_driver_by_id(driver_id)
-    driver_owner_id = matched_driver.owner_id if matched_driver else None
+    driver_owner_id = tenant_owner_id
 
     v_repo = VehicleRepository(conn)
     assignment = v_repo.get_current_assignment(driver_id, owner_id=driver_owner_id)

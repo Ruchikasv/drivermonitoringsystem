@@ -1,4 +1,4 @@
-import { apiClient } from './api';
+import { apiClient, getApiBaseUrl } from './api';
 
 export const incidentService = {
   /**
@@ -58,7 +58,7 @@ export const incidentService = {
    * Get direct URL to evidence screenshot JPEG with auth token query param for <img> elements.
    */
   getEvidenceUrl(incidentId, type = 'primary') {
-    const base = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
+    const base = getApiBaseUrl();
     const token = localStorage.getItem('token');
     const tokenParam = token ? `token=${encodeURIComponent(token)}` : '';
     const typeParam = type && type !== 'primary' ? `type=${type}` : '';

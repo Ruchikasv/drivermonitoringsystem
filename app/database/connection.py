@@ -179,13 +179,14 @@ def get_connection(db_path: Union[Path, str, None] = None) -> Any:
     if str(db_file) != ":memory:":
         file_path = Path(db_file)
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(file_path), check_same_thread=False)
+        conn = sqlite3.connect(str(file_path), check_same_thread=False, timeout=30.0)
     else:
-        conn = sqlite3.connect(":memory:", check_same_thread=False)
+        conn = sqlite3.connect(":memory:", check_same_thread=False, timeout=30.0)
 
     conn.row_factory = sqlite3.Row  # Dict-like column access
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout = 30000")
     return conn
 
 
@@ -412,6 +413,12 @@ def init_db(conn: Any) -> None:
         WHERE status = 'ACTIVE'
         """
     )
+
+    # Composite indexes for multi-tenant isolation
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_drivers_owner_active ON drivers (owner_id, is_active)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_vehicles_owner_active ON vehicles (owner_id, is_active)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_sessions_owner_status ON monitoring_sessions (owner_id, status)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_incidents_owner_session ON monitoring_incidents (owner_id, session_id)")
 
     conn.commit()
 

@@ -12,7 +12,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
-from app.api.dependencies import get_optional_owner
+from app.api.dependencies import get_current_owner, get_optional_owner
 from app.database.connection import get_connection
 from app.database.monitoring_repository import MonitoringRepository, MonitoringSession
 from app.database.owner_repository import OwnerRecord
@@ -88,13 +88,12 @@ def create_session(
 @router.get("/active", response_model=list[SessionResponse])
 def list_active_sessions(
     repo: MonitoringRepository = Depends(_get_repo),
-    current_owner: Optional[OwnerRecord] = Depends(get_optional_owner),
+    current_owner: OwnerRecord = Depends(get_current_owner),
 ):
-    """Return all currently active and paused monitoring sessions (scoped to owner if authenticated)."""
+    """Return all currently active and paused monitoring sessions strictly scoped to current owner."""
     from app.hardware.alcohol_sensor import mq3_serial_reader
     is_locked = mq3_serial_reader.is_locked()
-    owner_id = current_owner.owner_id if current_owner else None
-    sessions = repo.get_active_sessions(owner_id=owner_id, include_paused=True)
+    sessions = repo.get_active_sessions(owner_id=current_owner.owner_id, include_paused=True)
     return [
         SessionResponse(
             session_id=s.session_id,
@@ -266,23 +265,27 @@ def end_session(
 
 
 @router.get("/live/all")
-def get_all_live_sessions(current_owner: Optional[OwnerRecord] = Depends(get_optional_owner)):
-    """Return in-memory live metrics for all currently streaming sessions (filtered by owner)."""
+def get_all_live_sessions(current_owner: OwnerRecord = Depends(get_current_owner)):
+    """Return in-memory live metrics for all currently streaming sessions (strictly filtered by owner)."""
     from app.api.monitoring_ws import get_all_live_metrics
-    owner_id = current_owner.owner_id if current_owner else None
-    return get_all_live_metrics(owner_id=owner_id)
+    return get_all_live_metrics(owner_id=current_owner.owner_id)
 
 
 @router.get("/{session_id}/live")
 def get_session_live_metrics(
     session_id: int,
-    current_owner: Optional[OwnerRecord] = Depends(get_optional_owner),
+    current_owner: OwnerRecord = Depends(get_current_owner),
+    repo: MonitoringRepository = Depends(_get_repo),
 ):
-    """Return in-memory live metrics for a specific active session with owner check."""
+    """Return in-memory live metrics for a specific active session with strict owner check."""
+    session = repo.get_session(session_id)
+    if session and session.owner_id is not None and session.owner_id != current_owner.owner_id:
+        raise HTTPException(status_code=403, detail="Unauthorized access to cross-tenant monitoring session")
+
     from app.api.monitoring_ws import get_live_metrics
     data = get_live_metrics(session_id)
     if not data:
         return {"active": False, "session_id": session_id, "message": "No live stream active for this session"}
-    if current_owner and data.get("owner_id") is not None and data.get("owner_id") != current_owner.owner_id:
-        raise HTTPException(status_code=404, detail="No live stream active for this session")
+    if data.get("owner_id") is not None and data.get("owner_id") != current_owner.owner_id:
+        raise HTTPException(status_code=403, detail="Unauthorized access to cross-tenant monitoring session")
     return {"active": True, **data}

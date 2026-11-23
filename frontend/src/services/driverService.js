@@ -70,7 +70,7 @@ export const driverService = {
    */
   async getActiveDrivers() {
     const drivers = await this.getDrivers();
-    return drivers.filter((d) => d.status === 'ON_ROUTE');
+    return drivers.filter((d) => d.status === 'ON_ROUTE' || d.status === 'PAUSED' || d.status === 'ACTIVE');
   }
 };
 

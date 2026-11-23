@@ -1,10 +1,12 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ShieldCheck, UserCheck, UserPlus, ArrowLeft, Truck, AlertTriangle } from 'lucide-react';
 import AlcoholSafetyWarning from '../../components/driver/AlcoholSafetyWarning';
 
 export default function DriverPortalPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const ownerParam = searchParams.get('owner') ? `?owner=${searchParams.get('owner')}` : '';
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between p-6 sm:p-12 font-sans selection:bg-cyan-500 selection:text-white">
@@ -50,7 +52,7 @@ export default function DriverPortalPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Card 1: Facial Authentication (Primary) */}
           <div
-            onClick={() => navigate('/driver/auth')}
+            onClick={() => navigate(`/driver/auth${ownerParam}`)}
             className="group relative cursor-pointer bg-gradient-to-b from-slate-900 to-slate-900/60 border border-slate-800 hover:border-cyan-500/50 rounded-3xl p-8 transition-all duration-300 hover:shadow-2xl hover:shadow-cyan-500/10 hover:-translate-y-1"
           >
             <div className="p-4 bg-cyan-500/10 text-cyan-400 rounded-2xl w-fit mb-6 border border-cyan-500/20 group-hover:scale-110 transition-transform">
@@ -69,7 +71,7 @@ export default function DriverPortalPage() {
 
           {/* Card 2: Driver Enrollment */}
           <div
-            onClick={() => navigate('/driver/register')}
+            onClick={() => navigate(`/driver/register${ownerParam}`)}
             className="group relative cursor-pointer bg-gradient-to-b from-slate-900 to-slate-900/60 border border-slate-800 hover:border-blue-500/50 rounded-3xl p-8 transition-all duration-300 hover:shadow-2xl hover:shadow-blue-500/10 hover:-translate-y-1"
           >
             <div className="p-4 bg-blue-500/10 text-blue-400 rounded-2xl w-fit mb-6 border border-blue-500/20 group-hover:scale-110 transition-transform">
