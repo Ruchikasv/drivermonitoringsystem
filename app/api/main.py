@@ -41,23 +41,26 @@ async def lifespan(app: FastAPI):
     seed_default_data(conn)
     conn.close()
 
-    # 3. Preload face recognition model before serving requests
-    auth_module.warmup_detector()
+    # 3. Preload face recognition model before serving requests (skip in cloud role)
+    if settings.DMS_ROLE != "cloud":
+        auth_module.warmup_detector()
 
-    # 4. Start background MQ-3 sensor reader
-    try:
-        mq3_serial_reader.start()
-    except Exception as e:
-        import logging
-        logging.getLogger(__name__).warning("Could not auto-start MQ-3 serial reader: %s", e)
+    # 4. Start background MQ-3 sensor reader (skip in cloud role)
+    if settings.DMS_ROLE != "cloud":
+        try:
+            mq3_serial_reader.start()
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).warning("Could not auto-start MQ-3 serial reader: %s", e)
 
     yield
 
-    # Shutdown background MQ-3 reader
-    try:
-        mq3_serial_reader.stop()
-    except Exception:
-        pass
+    # Shutdown background MQ-3 reader (skip in cloud role)
+    if settings.DMS_ROLE != "cloud":
+        try:
+            mq3_serial_reader.stop()
+        except Exception:
+            pass
 
 
 app = FastAPI(
@@ -105,7 +108,7 @@ async def global_exception_handler(request: Request, exc: Exception):
     origin = request.headers.get("origin")
     response = JSONResponse(
         status_code=500,
-        content={"detail": f"Internal Server Error: {str(exc)}"},
+        content={"detail": "Internal Server Error"},
     )
     if origin and (origin in cors_origins or "*" in cors_origins):
         response.headers["Access-Control-Allow-Origin"] = origin
@@ -182,19 +185,35 @@ def system_health():
     finally:
         conn.close()
 
-    model_ready, model_err = auth_module.is_model_ready()
-    all_ok = db_ok and model_ready
+    is_cloud = (settings.DMS_ROLE == "cloud")
+    if is_cloud:
+        # In cloud role, heavy edge AI and local hardware sensors are intentionally disabled
+        all_ok = db_ok
+        face_status = "disabled_in_cloud_role"
+        drowsiness_status = "disabled_in_cloud_role"
+        ws_status = "disabled_in_cloud_role"
+        camera_status = "remote_telemetry_gateway"
+        mode_str = "cloud_gateway"
+    else:
+        model_ready, model_err = auth_module.is_model_ready()
+        all_ok = db_ok and model_ready
+        face_status = "ready" if model_ready else ("error: " + str(model_err) if model_err else "uninitialized")
+        drowsiness_status = "ready"
+        ws_status = "available"
+        camera_status = "browser_webcam"
+        mode_str = "software_prototype"
 
     return {
         "status": "healthy" if all_ok else "degraded",
+        "role": settings.DMS_ROLE,
         "services": {
             "api": "online",
             "database": "connected" if db_ok else "disconnected",
-            "face_recognition": "ready" if model_ready else ("error: " + str(model_err) if model_err else "uninitialized"),
-            "drowsiness_engine": "ready",
-            "websocket_pipeline": "available",
-            "camera_interface": "browser_webcam",
+            "face_recognition": face_status,
+            "drowsiness_engine": drowsiness_status,
+            "websocket_pipeline": ws_status,
+            "camera_interface": camera_status,
         },
-        "mode": "software_prototype",
+        "mode": mode_str,
     }
 

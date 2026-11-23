@@ -189,7 +189,7 @@ class DriverSessionProcessor:
         self._last_all_detections: list[dict] = []
         
         # CNN Integration
-        onnx_path = os.path.join("models", "eye_cnn", "eye_sleepiness.onnx")
+        onnx_path = str(settings.PROJECT_ROOT / "models" / "eye_cnn" / "eye_sleepiness.onnx")
         try:
             self.cnn_sess = ort.InferenceSession(onnx_path)
             logger.info("Loaded CNN InferenceSession from %s", onnx_path)

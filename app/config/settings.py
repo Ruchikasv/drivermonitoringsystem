@@ -108,6 +108,16 @@ MONITORING_FPS: int = int(os.getenv("DMS_MONITORING_FPS", "15"))
 # Environment mode: 'development', 'production', or 'test'
 ENVIRONMENT: str = os.getenv("DMS_ENVIRONMENT", os.getenv("ENVIRONMENT", "development")).lower()
 
+# Deployment role: 'standalone' (default local full system), 'edge' (local AI + cloud sync), 'cloud' (remote gateway/portal)
+VALID_ROLES: set[str] = {"standalone", "edge", "cloud"}
+_raw_role: str = os.getenv("DMS_ROLE", "standalone").strip().lower()
+if ENVIRONMENT == "production" and _raw_role not in VALID_ROLES:
+    raise RuntimeError(
+        f"[CONFIGURATION ERROR] Invalid DMS_ROLE='{_raw_role}' in production mode. "
+        f"Must be one of: {', '.join(sorted(VALID_ROLES))}."
+    )
+DMS_ROLE: str = _raw_role if _raw_role in VALID_ROLES else "standalone"
+
 # Database connection URL:
 # For SQLite (default development): sqlite:///data/drivers.db
 # For PostgreSQL (production): postgresql+psycopg://user:password@host:5432/dms_db
@@ -120,8 +130,15 @@ DATABASE_URL: str = os.getenv("DATABASE_URL", f"sqlite:///{DATABASE_PATH.as_posi
 JWT_ALGORITHM: str = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES: int = int(os.getenv("JWT_EXPIRE_MINUTES", "1440"))  # 24 hours
 COOKIE_NAME: str = "dms_owner_token"
-COOKIE_SECURE: bool = os.getenv("COOKIE_SECURE", "false").lower() in ("true", "1")
-COOKIE_SAMESITE: str = os.getenv("COOKIE_SAMESITE", "lax")
+
+# Cookie security defaults: in production, default to cross-origin HTTPS (Secure=True, SameSite=none);
+# in development, default to local HTTP (Secure=False, SameSite=lax).
+VALID_SAMESITE: set[str] = {"lax", "strict", "none"}
+_default_cookie_secure = "true" if ENVIRONMENT == "production" else "false"
+COOKIE_SECURE: bool = os.getenv("COOKIE_SECURE", _default_cookie_secure).lower() in ("true", "1")
+
+_default_cookie_samesite = "none" if ENVIRONMENT == "production" else "lax"
+COOKIE_SAMESITE: str = os.getenv("COOKIE_SAMESITE", _default_cookie_samesite).strip().lower()
 
 _DEV_FALLBACK_SECRET = "dev-insecure-secret-key-change-in-production-09823471"
 JWT_SECRET: str = os.getenv("JWT_SECRET", _DEV_FALLBACK_SECRET if ENVIRONMENT != "production" else "")
@@ -172,7 +189,40 @@ OWNER_CONTACT_PHONE: str = os.getenv("DMS_OWNER_CONTACT_PHONE", "")
 
 def validate_security_config() -> None:
     """Validate critical security configurations on backend startup."""
+    # Validate deployment role
+    if DMS_ROLE not in VALID_ROLES:
+        if ENVIRONMENT == "production":
+            raise RuntimeError(
+                f"[CONFIGURATION ERROR] Invalid DMS_ROLE='{DMS_ROLE}' in production mode. "
+                f"Must be one of: {', '.join(sorted(VALID_ROLES))}."
+            )
+        import logging
+        logging.getLogger(__name__).warning(
+            "Invalid DMS_ROLE='%s'; falling back to 'standalone' for development.",
+            DMS_ROLE,
+        )
+
+    # Validate cookie SameSite values
+    if COOKIE_SAMESITE not in VALID_SAMESITE:
+        if ENVIRONMENT == "production":
+            raise RuntimeError(
+                f"[CONFIGURATION ERROR] Invalid COOKIE_SAMESITE='{COOKIE_SAMESITE}' in production mode. "
+                f"Must be one of: {', '.join(sorted(VALID_SAMESITE))}."
+            )
+        import logging
+        logging.getLogger(__name__).warning(
+            "Invalid COOKIE_SAMESITE='%s'; falling back to 'lax' for development.",
+            COOKIE_SAMESITE,
+        )
+
     if ENVIRONMENT == "production":
+        # Browsers reject SameSite=None cookies unless Secure flag is enabled
+        if COOKIE_SAMESITE == "none" and not COOKIE_SECURE:
+            raise RuntimeError(
+                "[SECURITY ERROR] In production mode, COOKIE_SAMESITE='none' requires COOKIE_SECURE=True. "
+                "Modern browsers reject cross-origin SameSite=None cookies unless transmitted over HTTPS with Secure."
+            )
+
         if not JWT_SECRET or JWT_SECRET == _DEV_FALLBACK_SECRET:
             raise RuntimeError(
                 "[SECURITY ERROR] In production mode (ENVIRONMENT=production), "
