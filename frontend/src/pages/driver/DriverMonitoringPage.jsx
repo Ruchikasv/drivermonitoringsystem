@@ -660,6 +660,15 @@ export default function DriverMonitoringPage() {
           >
             <StopCircle className="w-4 h-4" /> End Trip
           </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-semibold text-xs rounded-xl border border-slate-700 transition"
+            title="Navigate to Owner / Fleet Portal"
+          >
+            Owner Portal &rarr;
+          </button>
         </div>
       </header>
 
@@ -760,13 +769,22 @@ export default function DriverMonitoringPage() {
                 <p className="text-xs text-slate-300 max-w-xs mt-1 mb-4">
                   Drowsiness detection & audio alerts are suspended while parked or resting.
                 </p>
-                <button
-                  disabled={pausing}
-                  onClick={handleResumeTrip}
-                  className="flex items-center gap-2 px-6 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl shadow-lg transition active:scale-95 text-xs uppercase tracking-wider"
-                >
-                  <Play className="w-4 h-4 fill-current" /> Resume Trip
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    disabled={pausing}
+                    onClick={handleResumeTrip}
+                    className="flex items-center gap-2 px-6 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl shadow-lg transition active:scale-95 text-xs uppercase tracking-wider"
+                  >
+                    <Play className="w-4 h-4 fill-current" /> Resume Trip
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/')}
+                    className="flex items-center gap-2 px-5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold rounded-xl shadow-lg transition active:scale-95 text-xs uppercase tracking-wider"
+                  >
+                    Owner Portal &rarr;
+                  </button>
+                </div>
               </div>
             )}
 

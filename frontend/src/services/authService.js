@@ -95,11 +95,27 @@ export const authService = {
   },
 
   /**
-   * Driver facial biometric authentication.
+   * Driver facial biometric authentication scoped to fleet tenant.
    */
-  async authenticateDriver(frameB64) {
-    const res = await apiClient.post('/auth/authenticate', { frame_b64: frameB64 });
+  async authenticateDriver(frameB64, ownerId = null) {
+    const payload = { frame_b64: frameB64 };
+    if (ownerId !== null && ownerId !== undefined && ownerId !== '') {
+      payload.owner_id = Number(ownerId);
+    }
+    const res = await apiClient.post('/auth/authenticate', payload);
     return res.data;
+  },
+
+  /**
+   * Fetch active fleet operators for driver cab tenant selection.
+   */
+  async getFleetOperators() {
+    try {
+      const res = await apiClient.get('/owner/operators');
+      return res.data || [];
+    } catch {
+      return [];
+    }
   },
 };
 

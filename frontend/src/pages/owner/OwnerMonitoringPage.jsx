@@ -16,6 +16,7 @@ import {
   Smartphone,
   ShieldAlert,
   CheckCircle2,
+  Pause,
 } from 'lucide-react';
 import { monitoringService } from '../../services/monitoringService';
 import { incidentService } from '../../services/incidentService';

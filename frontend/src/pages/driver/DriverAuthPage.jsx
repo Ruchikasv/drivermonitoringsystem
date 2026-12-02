@@ -1,22 +1,42 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Camera, ArrowLeft, CheckCircle2, AlertCircle, Loader2, RefreshCw, Truck, ShieldAlert } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Camera, ArrowLeft, CheckCircle2, AlertCircle, Loader2, RefreshCw, Truck, ShieldAlert, Building2 } from 'lucide-react';
 import { authService } from '../../services/authService';
 import { monitoringService } from '../../services/monitoringService';
 
 export default function DriverAuthPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
   const isStartingRef = useRef(false);
   const autoStartTimerRef = useRef(null);
 
+  const [selectedOwnerId, setSelectedOwnerId] = useState(() => {
+    return searchParams.get('owner') || sessionStorage.getItem('dms_cab_owner_id') || '';
+  });
+  const [operators, setOperators] = useState([]);
   const [cameraActive, setCameraActive] = useState(false);
   const [authenticating, setAuthenticating] = useState(false);
   const [startingSession, setStartingSession] = useState(false);
   const [authResult, setAuthResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
+
+  useEffect(() => {
+    const urlOwner = searchParams.get('owner');
+    if (urlOwner) {
+      sessionStorage.setItem('dms_cab_owner_id', urlOwner);
+      setSelectedOwnerId(urlOwner);
+    }
+    authService.getFleetOperators().then((list) => {
+      setOperators(list);
+      if (!urlOwner && !sessionStorage.getItem('dms_cab_owner_id') && list.length === 1) {
+        setSelectedOwnerId(String(list[0].owner_id));
+        sessionStorage.setItem('dms_cab_owner_id', String(list[0].owner_id));
+      }
+    });
+  }, [searchParams]);
 
   // Explicitly release browser camera stream
   const stopCamera = () => {
@@ -70,6 +90,11 @@ export default function DriverAuthPage() {
   const handleAuthenticate = async () => {
     if (!videoRef.current || !canvasRef.current || authenticating) return;
 
+    if (!selectedOwnerId) {
+      setErrorMsg('Please select your Fleet Operator before authenticating.');
+      return;
+    }
+
     setErrorMsg(null);
     setAuthenticating(true);
 
@@ -82,7 +107,7 @@ export default function DriverAuthPage() {
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
       const frameB64 = canvas.toDataURL('image/jpeg', 0.85);
-      const res = await authService.authenticateDriver(frameB64);
+      const res = await authService.authenticateDriver(frameB64, selectedOwnerId);
       
       // Stop authentication camera stream immediately upon success
       stopCamera();
@@ -282,6 +307,32 @@ export default function DriverAuthPage() {
                 <RefreshCw className="w-3.5 h-3.5" /> Restart
               </button>
             </div>
+
+            {/* Fleet Tenant Context Selector */}
+            {operators.length > 0 && (
+              <div className="w-full mb-4 bg-slate-950 border border-slate-800 rounded-2xl p-3 flex items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2 text-slate-300">
+                  <Building2 className="w-4 h-4 text-cyan-400 shrink-0" />
+                  <span className="font-semibold">Fleet Operator:</span>
+                </div>
+                <select
+                  value={selectedOwnerId}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSelectedOwnerId(val);
+                    if (val) sessionStorage.setItem('dms_cab_owner_id', val);
+                  }}
+                  className="bg-slate-900 text-slate-100 border border-slate-700 rounded-xl px-3 py-1.5 focus:outline-none focus:border-cyan-500 font-medium text-xs"
+                >
+                  <option value="">-- Select Fleet Operator --</option>
+                  {operators.map((op) => (
+                    <option key={op.owner_id} value={op.owner_id}>
+                      {op.name} (Fleet #{op.owner_id})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {/* Camera Viewport */}
             <div className="relative w-full aspect-[4/3] bg-slate-950 rounded-2xl overflow-hidden border border-slate-800 flex items-center justify-center mb-6">

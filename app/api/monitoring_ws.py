@@ -115,12 +115,14 @@ def get_live_metrics(session_id: int) -> Optional[dict]:
 
 
 def get_all_live_metrics(owner_id: Optional[int] = None) -> dict[int, dict]:
-    """Retrieve active session metrics snapshots, optionally scoped by owner and alcohol lockout."""
+    """Retrieve active session metrics snapshots, strictly scoped by owner and alcohol lockout."""
+    if owner_id is None:
+        return {}
     from app.hardware.alcohol_sensor import mq3_serial_reader
     is_locked = mq3_serial_reader.is_locked()
     res = {}
     for sid, data in LIVE_SESSION_METRICS.items():
-        if owner_id is not None and data.get("owner_id") != owner_id:
+        if data.get("owner_id") != owner_id:
             continue
         item = data.copy()
         item["is_locked"] = is_locked
@@ -187,7 +189,7 @@ class DriverSessionProcessor:
         self._last_all_detections: list[dict] = []
         
         # CNN Integration
-        onnx_path = os.path.join("models", "eye_cnn", "eye_sleepiness.onnx")
+        onnx_path = str(settings.PROJECT_ROOT / "models" / "eye_cnn" / "eye_sleepiness.onnx")
         try:
             self.cnn_sess = ort.InferenceSession(onnx_path)
             logger.info("Loaded CNN InferenceSession from %s", onnx_path)
@@ -1258,6 +1260,11 @@ async def monitor_stream(
 
         if processor:
             processor.close()
+
+        try:
+            conn.close()
+        except Exception:
+            pass
 
         # Mark session as INTERRUPTED after a grace period if no reconnection arrives.
         # This prevents accidental session interruption during component rerenders,

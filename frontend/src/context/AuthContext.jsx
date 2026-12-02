@@ -7,31 +7,25 @@ export const AuthProvider = ({ children }) => {
   const [owner, setOwner] = useState(() => authService.getCachedProfile());
   const [loading, setLoading] = useState(true);
 
+  const verifyAuth = async () => {
+    try {
+      const profile = await authService.getProfile();
+      setOwner(profile);
+      return profile;
+    } catch (err) {
+      setOwner(null);
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     let mounted = true;
-    const verifyAuth = async () => {
-      // Skip owner auth verification on driver pages (no owner token expected)
-      if (window.location.pathname.startsWith('/driver')) {
-        if (mounted) setLoading(false);
-        return;
-      }
-      try {
-        const profile = await authService.getProfile();
-        if (mounted) {
-          setOwner(profile);
-        }
-      } catch (err) {
-        if (mounted) {
-          // If session expired or cookie not present
-          setOwner(null);
-        }
-      } finally {
-        if (mounted) {
-          setLoading(false);
-        }
-      }
-    };
-
+    if (window.location.pathname.startsWith('/driver')) {
+      if (mounted) setLoading(false);
+      return;
+    }
     verifyAuth();
     return () => {
       mounted = false;
@@ -58,7 +52,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ owner, loading, login, register, logout, isAuthenticated: Boolean(owner) }}>
+    <AuthContext.Provider value={{ owner, loading, login, register, logout, verifyAuth, isAuthenticated: Boolean(owner) }}>
       {children}
     </AuthContext.Provider>
   );

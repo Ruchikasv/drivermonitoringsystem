@@ -241,25 +241,9 @@ class DriverRepository:
         except Exception:
             pass
 
-        # 3. Clean up physical evidence screenshot files if needed
-        try:
-            incidents = self._conn.execute(
-                "SELECT evidence_path FROM monitoring_incidents WHERE driver_id = ? AND evidence_path IS NOT NULL",
-                (driver_id,),
-            ).fetchall()
-            for inc in incidents:
-                path = inc["evidence_path"]
-                if path:
-                    full_path = os.path.join(str(settings.PROJECT_ROOT), path)
-                    if os.path.exists(full_path):
-                        try:
-                            os.remove(full_path)
-                        except Exception:
-                            pass
-        except Exception:
-            pass
-
-        # 4. Wipe biometric face_embedding and mark is_active = 0 with deleted_at timestamp
+        # 3. Wipe biometric face_embedding and mark is_active = 0 with deleted_at timestamp
+        # Note: Historical trips, incidents, evidence files, and safety audit history are
+        # strictly preserved for fleet compliance and safety regulations.
         cursor = self._conn.execute(
             """
             UPDATE drivers
@@ -270,12 +254,6 @@ class DriverRepository:
             """,
             (now, driver_id),
         )
-
-        # 5. Clean up safety ratings
-        try:
-            self._conn.execute("DELETE FROM driver_safety_ratings WHERE driver_id = ?", (driver_id,))
-        except Exception:
-            pass
 
         self._conn.commit()
         return cursor.rowcount > 0

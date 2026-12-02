@@ -42,6 +42,12 @@ export const DRIVER_STATUS = {
     badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     dotClass: 'bg-emerald-500',
   },
+  PAUSED: {
+    id: 'PAUSED',
+    label: 'Trip Paused',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+    dotClass: 'bg-amber-500',
+  },
   RESTING: {
     id: 'RESTING',
     label: 'On Break',

@@ -53,7 +53,7 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Total Registered Drivers"
-          value={metrics.totalDrivers}
+          value={metrics?.totalDrivers ?? 0}
           subtitle="Enrolled in SQLite database"
           icon={Users}
           iconColor="text-slate-700 bg-slate-100"
@@ -67,15 +67,15 @@ export default function DashboardPage() {
         />
         <StatCard
           title="Total Safety Infractions"
-          value={metrics.todayAlerts}
-          subtitle={`${metrics.critical_incidents || 0} Critical • ${metrics.warning_incidents || 0} Warning`}
+          value={metrics?.todayAlerts ?? 0}
+          subtitle={`${metrics?.critical_incidents || 0} Critical • ${metrics?.warning_incidents || 0} Warning`}
           icon={AlertTriangle}
           iconColor="text-amber-600 bg-amber-50"
         />
         <StatCard
           title="Fleet Safety Index"
-          value={metrics.totalDrivers === 0 || metrics.fleetSafetyScore === null ? 'N/A' : `${metrics.fleetSafetyScore}%`}
-          subtitle={metrics.totalDrivers === 0 ? 'No drivers enrolled' : 'Fleet average benchmark'}
+          value={!metrics || metrics.totalDrivers === 0 || metrics.fleetSafetyScore === null || metrics.fleetSafetyScore === undefined ? 'N/A' : `${metrics.fleetSafetyScore}%`}
+          subtitle={!metrics || metrics.totalDrivers === 0 ? 'No drivers enrolled' : 'Fleet average benchmark'}
           icon={ShieldCheck}
           iconColor="text-emerald-600 bg-emerald-50"
         />

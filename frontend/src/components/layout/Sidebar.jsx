@@ -81,7 +81,16 @@ export default function Sidebar() {
         <button
           type="button"
           onClick={() => {
-            window.open('/driver', '_blank', 'noopener,noreferrer');
+            let ownerParam = '';
+            try {
+              const p = JSON.parse(localStorage.getItem('dms_owner_profile') || '{}');
+              if (p?.owner_id) {
+                ownerParam = `?owner=${p.owner_id}`;
+              }
+            } catch {
+              // fallback
+            }
+            window.open(`/driver${ownerParam}`, '_blank', 'noopener,noreferrer');
           }}
           className="flex items-center justify-center gap-2 w-full py-2.5 px-3 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-bold text-xs rounded-xl shadow-md transition cursor-pointer"
         >

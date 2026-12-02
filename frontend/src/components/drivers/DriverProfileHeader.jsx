@@ -26,7 +26,9 @@ export default function DriverProfileHeader({ driver, onProfileUpdated }) {
       navigate('/drivers');
     } catch (err) {
       console.error('Failed to fire driver:', err);
-      alert(err.message || 'Failed to remove driver from fleet.');
+      const detailMsg = err.response?.data?.detail;
+      const isNetworkErr = err.message === 'Network Error' || err.code === 'ERR_NETWORK';
+      alert(detailMsg || (isNetworkErr ? 'Unable to reach backend server. Please verify server is running on port 8000.' : err.message) || 'Failed to remove driver from fleet.');
     } finally {
       setFiring(false);
     }
@@ -141,9 +143,9 @@ export default function DriverProfileHeader({ driver, onProfileUpdated }) {
               <AlertTriangle className="w-6 h-6" />
             </div>
 
-            <h3 className="text-xl font-bold text-slate-900 text-center mb-2">Fire Driver?</h3>
+            <h3 className="text-xl font-bold text-slate-900 text-center mb-2">Deactivate &amp; Fire Driver?</h3>
             <p className="text-xs sm:text-sm text-slate-600 text-center leading-relaxed mb-6">
-              This will permanently remove this driver&apos;s fleet record, assigned vehicle relationship, trips, monitoring sessions, incidents, alerts, evidence references, analytics records, and authentication/biometric registration.
+              This will deactivate <strong>{driver.name}</strong> from the active fleet, eradicate their biometric face embeddings, and release any active commercial vehicle assignments. Historical trips, incidents, evidence captures, and safety audit logs are strictly preserved for fleet compliance.
             </p>
 
             <div className="flex gap-3 justify-end">

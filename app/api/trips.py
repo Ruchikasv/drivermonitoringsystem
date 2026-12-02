@@ -17,6 +17,16 @@ from app.database.monitoring_repository import MonitoringRepository
 from app.database.owner_repository import OwnerRecord
 from app.database.vehicle_repository import VehicleRepository
 
+from app.hardware.alcohol_sensor import (
+    mq3_serial_reader,
+    STATE_WARMING_UP,
+    STATE_CALIBRATING,
+    STATE_NORMAL,
+    STATE_POTENTIAL_ALCOHOL,
+    STATE_SENSOR_DISCONNECTED,
+    STATE_SENSOR_FAULT,
+)
+
 router = APIRouter(prefix="/trips", tags=["Trips"])
 
 
@@ -38,6 +48,8 @@ class TripResponse(BaseModel):
     alerts_count: int = 0
     max_drowsiness_score: str = "KSS 1.0"
     alcohol_status: str = "Normal"
+    alcohol_state: Optional[str] = "NORMAL"
+    is_locked_out: bool = False
 
 
 def _get_repos(conn=Depends(get_connection)):
@@ -158,6 +170,56 @@ def list_trips(
         rating = m_repo.get_safety_rating(session.driver_id, owner_id=current_owner.owner_id)
         safety_score = rating.safety_score if rating else None
 
+        # Compute dynamic alcohol status and safety lockout state
+        sensor_telemetry = mq3_serial_reader.get_latest_reading()
+        is_hw_locked = bool(sensor_telemetry.get("is_locked", False))
+        hw_state = sensor_telemetry.get("state", STATE_NORMAL)
+
+        if trip_status in ("RUNNING", "PAUSED"):
+            if is_hw_locked:
+                alcohol_status = "Lockout Active (Potential Alcohol)"
+                alcohol_state = "LOCKED_OUT"
+                is_locked_out = True
+            elif hw_state == STATE_WARMING_UP:
+                alcohol_status = "Sensor Warming Up"
+                alcohol_state = STATE_WARMING_UP
+                is_locked_out = False
+            elif hw_state == STATE_CALIBRATING:
+                alcohol_status = "Calibrating Clean Air"
+                alcohol_state = STATE_CALIBRATING
+                is_locked_out = False
+            elif hw_state == STATE_SENSOR_DISCONNECTED:
+                alcohol_status = "Sensor Disconnected"
+                alcohol_state = STATE_SENSOR_DISCONNECTED
+                is_locked_out = False
+            elif hw_state == STATE_SENSOR_FAULT:
+                alcohol_status = "Sensor Fault"
+                alcohol_state = STATE_SENSOR_FAULT
+                is_locked_out = False
+            elif hw_state == STATE_POTENTIAL_ALCOHOL:
+                alcohol_status = "Potential Alcohol Detected"
+                alcohol_state = STATE_POTENTIAL_ALCOHOL
+                is_locked_out = True
+            else:
+                alcohol_status = "Normal (0.00% BAC • Safe)"
+                alcohol_state = STATE_NORMAL
+                is_locked_out = False
+        else:
+            # Completed or Interrupted trip: check if alcohol was detected during this session
+            alc_row = conn.execute(
+                "SELECT COUNT(*) AS alc_cnt FROM monitoring_incidents WHERE session_id = ? AND event_type = 'alcohol_detected'",
+                (session.session_id,),
+            ).fetchone()
+            alc_cnt = alc_row["alc_cnt"] if alc_row else 0
+            if alc_cnt > 0:
+                alcohol_status = "Alcohol Incident Logged"
+                alcohol_state = "INCIDENT_LOGGED"
+                is_locked_out = False
+            else:
+                alcohol_status = "Pass (0.00% BAC • Clear)"
+                alcohol_state = "NORMAL"
+                is_locked_out = False
+
         trip = TripResponse(
             trip_id=f"TRIP-{session.session_id:04d}",
             session_id=session.session_id,
@@ -175,7 +237,9 @@ def list_trips(
             safety_score=safety_score,
             alerts_count=alerts_count,
             max_drowsiness_score=max_drowsiness_score,
-            alcohol_status="Pass (0.00% BAC • Standby)",
+            alcohol_status=alcohol_status,
+            alcohol_state=alcohol_state,
+            is_locked_out=is_locked_out,
         )
 
         # Apply search filter

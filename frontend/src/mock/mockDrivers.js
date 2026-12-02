@@ -2,8 +2,7 @@
  * Fleet Drivers Dataset
  *
  * NOTE: Driver ID 1 (Ruchika) is the real driver registered in SQLite.
- * Real profile metadata & vehicle assignment below match the active SQLite database.
- * Additional drivers below are provided for fleet safety UI preview (DEMO DATA).
+ * Additional drivers below are provided for fleet safety UI preview.
  */
 
 export const MOCK_DRIVERS = [
@@ -11,24 +10,17 @@ export const MOCK_DRIVERS = [
     driver_id: 1,
     name: 'Ruchika',
     status: 'ACTIVE',
-    phone: '7019453545',
-    email: 'svruchika@gmail.com',
-    license_no: 'KA69fu6969',
     vehicle_plate: 'KA-01-MJ-8821',
-    assigned_vehicle: 'Tata Prima 4028.S',
-    vehicle: {
-      vehicle_id: 2,
-      registration_number: 'KA-01-MJ-8821',
-      model: 'Tata Prima 4028.S',
-      vehicle_type: 'Heavy Haul',
-      assigned_at: '2026-08-22T19:35:31.008891+00:00',
-    },
+    assigned_vehicle: 'Tata Prima 4028.S (Heavy Haul)',
+    phone: '+91 98450 12345',
+    email: 'ruchika.driver@fleetsafety.internal',
+    license_no: 'DL-KA012023004819',
     safety_score: null,
     total_trips: null,
     driving_hours: null,
     drowsiness_events: null,
     alcohol_events: null,
-    created_at: '2026-08-22T17:44:41.378309+00:00',
+    created_at: '2026-08-22T17:28:43Z',
     isRegisteredBackend: true, // Corresponds directly to SQLite drivers.db
     current_trip: null,
   },

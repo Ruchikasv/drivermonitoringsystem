@@ -184,3 +184,18 @@ def logout_owner(response: Response):
     """Clear the owner's authentication cookie session."""
     response.delete_cookie(key=settings.COOKIE_NAME)
     return {"status": "success", "message": "Logged out successfully."}
+
+
+class OwnerPublicInfo(BaseModel):
+    owner_id: int
+    name: str
+
+
+@router.get("/operators", response_model=list[OwnerPublicInfo])
+def get_fleet_operators(conn=Depends(get_connection)):
+    """Return active fleet operator names and IDs for cab portal tenant selection."""
+    try:
+        rows = conn.execute("SELECT owner_id, name FROM owners WHERE is_active = 1 ORDER BY name ASC").fetchall()
+        return [OwnerPublicInfo(owner_id=r["owner_id"], name=r["name"]) for r in rows]
+    finally:
+        conn.close()
