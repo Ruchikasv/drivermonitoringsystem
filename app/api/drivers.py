@@ -51,11 +51,18 @@ def driver_to_dict(driver, vehicle_repo, monitoring_repo):
 
     # Compute driving hours from all sessions (completed + active), excluding paused time
     try:
-        rows = monitoring_repo._conn.execute(
-            """SELECT start_time, end_time, status, pause_started_at, total_paused_seconds FROM monitoring_sessions
-               WHERE driver_id = ?""",
-            (driver.driver_id,),
-        ).fetchall()
+        if driver.owner_id is not None:
+            rows = monitoring_repo._conn.execute(
+                """SELECT start_time, end_time, status, pause_started_at, total_paused_seconds FROM monitoring_sessions
+                   WHERE driver_id = ? AND owner_id = ?""",
+                (driver.driver_id, driver.owner_id),
+            ).fetchall()
+        else:
+            rows = monitoring_repo._conn.execute(
+                """SELECT start_time, end_time, status, pause_started_at, total_paused_seconds FROM monitoring_sessions
+                   WHERE driver_id = ?""",
+                (driver.driver_id,),
+            ).fetchall()
         total_seconds = 0.0
         for row in rows:
             from datetime import datetime, timezone
@@ -161,4 +168,4 @@ def delete_driver(driver_id: int, repos=Depends(_get_repos), current_owner: Owne
             status_code=404,
             detail=f"Driver #{driver_id} not found",
         )
-    return {"status": "success", "message": f"Driver #{driver_id} permanently removed"}
+    return {"status": "success", "message": f"Driver #{driver_id} permanently removed"}

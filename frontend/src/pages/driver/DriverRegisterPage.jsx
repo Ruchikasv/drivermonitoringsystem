@@ -1,10 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Camera, ArrowLeft, CheckCircle2, AlertCircle, Loader2, RefreshCw } from 'lucide-react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { Camera, ArrowLeft, CheckCircle2, AlertCircle, Loader2, RefreshCw, Building2, Lock } from 'lucide-react';
 import { authService } from '../../services/authService';
+import { useAuth } from '../../context/AuthContext';
 
 export default function DriverRegisterPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { owner, loading: authLoading } = useAuth();
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
@@ -59,11 +62,15 @@ export default function DriverRegisterPage() {
   };
 
   useEffect(() => {
-    startCamera();
+    if (!authLoading && owner) {
+      startCamera();
+    } else {
+      stopCamera();
+    }
     return () => {
       stopCamera();
     };
-  }, []);
+  }, [authLoading, owner?.owner_id]);
 
   // Capture 10 frames sequentially
   const handleCaptureSamples = async () => {
@@ -162,10 +169,37 @@ export default function DriverRegisterPage() {
           <ArrowLeft className="w-4 h-4" /> Back to Cab Portal
         </button>
         <span className="text-sm font-bold text-slate-300">Driver Facial Enrollment</span>
+        {owner && (
+          <div className="flex items-center gap-2 px-3 py-1 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300">
+            <Building2 className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Fleet: <strong className="text-white">{owner.name}</strong></span>
+          </div>
+        )}
       </header>
 
       <main className="max-w-5xl mx-auto w-full my-auto py-8">
-        {successResult ? (
+        {authLoading ? (
+          <div className="flex flex-col items-center justify-center py-20 text-slate-400 gap-3">
+            <Loader2 className="w-8 h-8 animate-spin text-cyan-400" />
+            <span className="text-sm">Verifying Fleet Owner session...</span>
+          </div>
+        ) : !owner ? (
+          <div className="bg-slate-900 border border-amber-500/30 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4">
+            <div className="w-14 h-14 bg-amber-500/10 text-amber-400 rounded-2xl flex items-center justify-center mx-auto border border-amber-500/20">
+              <Lock className="w-7 h-7" />
+            </div>
+            <h2 className="text-xl font-bold text-white">Fleet Owner Sign-In Required</h2>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Please sign in as a Fleet Owner so the new driver profile and face biometrics are registered exclusively under your fleet account.
+            </p>
+            <button
+              onClick={() => navigate('/owner/login', { state: { from: location } })}
+              className="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold rounded-xl transition"
+            >
+              Sign In as Fleet Owner &rarr;
+            </button>
+          </div>
+        ) : successResult ? (
           <div className="bg-slate-900 border border-emerald-500/30 rounded-3xl p-8 sm:p-12 max-w-xl mx-auto text-center animate-in fade-in zoom-in-95 duration-300">
             <div className="w-16 h-16 bg-emerald-500/10 text-emerald-400 rounded-2xl flex items-center justify-center mx-auto mb-6 border border-emerald-500/20">
               <CheckCircle2 className="w-10 h-10" />

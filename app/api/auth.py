@@ -22,7 +22,7 @@ import numpy as np
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.api.dependencies import get_optional_owner
+from app.api.dependencies import get_current_owner
 from app.config import settings
 from app.database.connection import get_connection
 from app.database.driver_repository import DriverRepository
@@ -143,16 +143,23 @@ class AuthenticateResponse(BaseModel):
 def register_driver(
     body: RegisterRequest,
     conn=Depends(_get_db),
-    current_owner: Optional[OwnerRecord] = Depends(get_optional_owner),
+    current_owner: OwnerRecord = Depends(get_current_owner),
 ):
     """
-    Register a new driver.
+    Register a new driver strictly under the authenticated owner's tenant.
 
     Accepts 5–15 base64 JPEG frames from the browser camera, extracts an
     ArcFace embedding from each, averages them, and stores the result.
+    Never trusts owner_id supplied by the frontend; always uses the verified owner token.
     """
     logger.info("[AUTH REGISTER] request received")
-    
+
+    if current_owner is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Authenticated fleet owner session is required to register a driver.",
+        )
+
     if not body.name.strip():
         raise HTTPException(status_code=400, detail="Driver name is required")
     if not body.frames_b64:
@@ -165,13 +172,7 @@ def register_driver(
     logger.info("[AUTH REGISTER] face model ready")
 
     repo = DriverRepository(conn)
-    owner_id = current_owner.owner_id if current_owner else body.owner_id
-
-    if owner_id is None:
-        raise HTTPException(
-            status_code=400,
-            detail="Fleet tenant context (owner_id) is required to register a driver.",
-        )
+    owner_id = current_owner.owner_id
 
     # 2. Check duplicate license number if provided (strictly tenant-scoped)
     if body.license_no and body.license_no.strip():
@@ -216,6 +217,8 @@ def register_driver(
     # 5. Check duplicate face biometrics against registered drivers belonging ONLY to the current owner
     owner_drivers = repo.get_all_drivers(owner_id=owner_id)
     for existing in owner_drivers:
+        if existing.face_embedding is None:
+            continue
         sim = cosine_similarity(avg_emb, existing.face_embedding)
         if sim >= settings.DUPLICATE_DETECTION_THRESHOLD:
             logger.warning(
@@ -227,7 +230,7 @@ def register_driver(
                 detail=f"Driver '{existing.name}' (ID #{existing.driver_id}) is already registered with matching facial biometrics (similarity: {sim:.2f}).",
             )
 
-    # 6. Database insert scoped to owner if logged in
+    # 6. Database insert scoped strictly to authenticated owner
     logger.info("[AUTH REGISTER] database insert started for owner %s", owner_id)
     driver_id = repo.add_driver(
         name=body.name.strip(),
@@ -253,20 +256,22 @@ def register_driver(
 def authenticate_driver(
     body: AuthenticateRequest,
     conn=Depends(_get_db),
-    current_owner: Optional[OwnerRecord] = Depends(get_optional_owner),
+    current_owner: OwnerRecord = Depends(get_current_owner),
 ):
     """
-    Authenticate a driver from a single captured frame strictly scoped to the tenant.
+    Authenticate a driver from a single captured frame strictly scoped to the
+    authenticated fleet owner's registered drivers.
 
-    Extracts an ArcFace embedding from the frame and compares it against stored
-    drivers belonging strictly to the authenticated or requested fleet owner.
+    Never trusts owner_id supplied by the frontend; always derives tenant scope
+    from the verified owner token/session.
     """
-    tenant_owner_id = current_owner.owner_id if current_owner else body.owner_id
-    if tenant_owner_id is None:
+    if current_owner is None:
         raise HTTPException(
-            status_code=400,
-            detail="Fleet tenant context (owner_id) is required for driver authentication.",
+            status_code=401,
+            detail="Authenticated fleet owner session is required for driver authentication.",
         )
+
+    tenant_owner_id = current_owner.owner_id
 
     frame = _decode_frame(body.frame_b64)
     detector = _get_detector()

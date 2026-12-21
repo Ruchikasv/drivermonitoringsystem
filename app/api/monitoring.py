@@ -14,14 +14,20 @@ from pydantic import BaseModel
 
 from app.api.dependencies import get_current_owner, get_optional_owner
 from app.database.connection import get_connection
+from app.database.driver_repository import DriverRepository
 from app.database.monitoring_repository import MonitoringRepository, MonitoringSession
 from app.database.owner_repository import OwnerRecord
+from app.database.vehicle_repository import VehicleRepository
 
 router = APIRouter(prefix="/sessions", tags=["Monitoring Sessions"])
 
 
 def _get_repo(conn=Depends(get_connection)):
     yield MonitoringRepository(conn)
+
+
+def _get_repos(conn=Depends(get_connection)):
+    yield MonitoringRepository(conn), DriverRepository(conn), VehicleRepository(conn)
 
 
 # ---------------------------------------------------------------------------
@@ -55,9 +61,15 @@ class SessionResponse(BaseModel):
 def create_session(
     body: CreateSessionRequest,
     repo: MonitoringRepository = Depends(_get_repo),
-    current_owner: Optional[OwnerRecord] = Depends(get_optional_owner),
+    current_owner: OwnerRecord = Depends(get_current_owner),
 ):
-    """Create a new ACTIVE monitoring session for a driver, strictly blocked if locked out."""
+    """Create a new ACTIVE monitoring session for a driver, strictly scoped to the authenticated owner."""
+    if current_owner is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Authenticated fleet owner session is required to create a monitoring session.",
+        )
+
     from app.hardware.alcohol_sensor import mq3_serial_reader
     if mq3_serial_reader.is_locked():
         raise HTTPException(
@@ -65,9 +77,20 @@ def create_session(
             detail="VEHICLE OPERATION LOCKED OUT: Potential alcohol detected. Trip start is restricted pending authorized owner resolution.",
         )
 
-    owner_id = current_owner.owner_id if current_owner else None
+    owner_id = current_owner.owner_id
+    d_repo = DriverRepository(repo._conn)
+    driver = d_repo.get_driver_by_id(body.driver_id, owner_id=owner_id)
+    if driver is None:
+        raise HTTPException(status_code=404, detail=f"Driver #{body.driver_id} not found")
+
+    if body.vehicle_id is not None:
+        v_repo = VehicleRepository(repo._conn)
+        vehicle = v_repo.get_vehicle_by_id(body.vehicle_id, owner_id=owner_id)
+        if vehicle is None:
+            raise HTTPException(status_code=404, detail=f"Vehicle #{body.vehicle_id} not found")
+
     session_id = repo.create_session(body.driver_id, body.vehicle_id, owner_id=owner_id)
-    session = repo.get_session(session_id)
+    session = repo.get_session(session_id, owner_id=owner_id)
     if not session:
         raise HTTPException(status_code=500, detail="Failed to create session")
     return SessionResponse(
@@ -118,7 +141,7 @@ def _get_authorized_session(
     current_owner: Optional[OwnerRecord],
     repo: MonitoringRepository,
 ) -> MonitoringSession:
-    """Authorize access to a session via driver capability token or owner account."""
+    """Authorize access to a session via driver capability token or verified owner account."""
     session = repo.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail=f"Session {session_id} not found")
@@ -129,10 +152,12 @@ def _get_authorized_session(
             raise HTTPException(status_code=403, detail="Invalid session token for this monitoring session")
         return session
 
-    # 2. If accessed by an owner without token, ensure tenant scoping
-    if current_owner is not None and session.owner_id is not None:
-        if session.owner_id != current_owner.owner_id:
-            raise HTTPException(status_code=404, detail=f"Session {session_id} not found")
+    # 2. Otherwise require authenticated owner and enforce strict tenant scoping
+    if current_owner is None:
+        raise HTTPException(status_code=401, detail="Authentication required to access monitoring session")
+
+    if session.owner_id is None or session.owner_id != current_owner.owner_id:
+        raise HTTPException(status_code=404, detail=f"Session {session_id} not found")
 
     return session
 
@@ -177,7 +202,7 @@ def pause_session(
     if session.status != "ACTIVE":
         raise HTTPException(status_code=400, detail=f"Cannot pause trip in status '{session.status}'")
 
-    success = repo.pause_session(session_id, owner_id=None)
+    success = repo.pause_session(session_id, owner_id=session.owner_id)
     if not success:
         raise HTTPException(status_code=400, detail="Failed to pause session")
 
@@ -221,7 +246,7 @@ def resume_session(
     if session.status != "PAUSED":
         raise HTTPException(status_code=400, detail=f"Cannot resume trip in status '{session.status}'")
 
-    success = repo.resume_session(session_id, owner_id=None)
+    success = repo.resume_session(session_id, owner_id=session.owner_id)
     if not success:
         raise HTTPException(status_code=400, detail="Failed to resume session")
 
@@ -279,13 +304,13 @@ def get_session_live_metrics(
 ):
     """Return in-memory live metrics for a specific active session with strict owner check."""
     session = repo.get_session(session_id)
-    if session and session.owner_id is not None and session.owner_id != current_owner.owner_id:
+    if session and (session.owner_id is None or session.owner_id != current_owner.owner_id):
         raise HTTPException(status_code=403, detail="Unauthorized access to cross-tenant monitoring session")
 
     from app.api.monitoring_ws import get_live_metrics
     data = get_live_metrics(session_id)
     if not data:
         return {"active": False, "session_id": session_id, "message": "No live stream active for this session"}
-    if data.get("owner_id") is not None and data.get("owner_id") != current_owner.owner_id:
+    if data.get("owner_id") is None or data.get("owner_id") != current_owner.owner_id:
         raise HTTPException(status_code=403, detail="Unauthorized access to cross-tenant monitoring session")
     return {"active": True, **data}

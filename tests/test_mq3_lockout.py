@@ -62,16 +62,24 @@ def get_test_owner_info() -> tuple[dict, int]:
     return {"Authorization": f"Bearer {token}"}, int(owner_id)
 
 
-def get_or_create_test_driver() -> int:
-    """Ensure a driver exists for foreign key constraints in session tests."""
+def get_or_create_test_driver(owner_id: int | None = None) -> int:
+    """Ensure an active driver exists for the target owner in session tests."""
     with get_connection_context() as conn:
-        row = conn.execute("SELECT driver_id FROM drivers LIMIT 1").fetchone()
+        if owner_id is not None:
+            row = conn.execute(
+                "SELECT driver_id FROM drivers WHERE is_active = 1 AND owner_id = ? LIMIT 1",
+                (owner_id,),
+            ).fetchone()
+        else:
+            row = conn.execute("SELECT driver_id FROM drivers WHERE is_active = 1 LIMIT 1").fetchone()
         if row:
             return row["driver_id"] if hasattr(row, "__getitem__") else row[0]
 
+        import numpy as np
+        emb = np.zeros(512, dtype=np.float32).tobytes()
         cursor = conn.execute(
-            "INSERT INTO drivers (name, created_at, is_active) VALUES (?, ?, ?)",
-            ("Test Driver", "2026-10-21T00:00:00Z", 1),
+            "INSERT INTO drivers (name, face_embedding, created_at, is_active, owner_id) VALUES (?, ?, ?, 1, ?)",
+            ("Test Driver", emb, "2026-10-21T00:00:00Z", owner_id),
         )
         conn.commit()
         return cursor.lastrowid
@@ -226,7 +234,8 @@ def test_lockout_persists_when_readings_drop():
 
 def test_trip_blocking_when_locked():
     """Ensure starting or resuming a trip returns HTTP 423 when lockout is active."""
-    driver_id = get_or_create_test_driver()
+    headers, owner_id = get_test_owner_info()
+    driver_id = get_or_create_test_driver(owner_id=owner_id)
 
     # Force active lockout
     mq3_serial_reader.warmup_duration_s = 0.0
@@ -240,7 +249,7 @@ def test_trip_blocking_when_locked():
     client = TestClient(app)
 
     # Attempt to start trip
-    create_resp = client.post("/sessions/", json={"driver_id": driver_id, "vehicle_id": None})
+    create_resp = client.post("/sessions/", json={"driver_id": driver_id, "vehicle_id": None}, headers=headers)
     assert create_resp.status_code == 423
     assert "VEHICLE OPERATION LOCKED OUT" in create_resp.json()["detail"]
 
@@ -308,7 +317,8 @@ def test_unauthorized_resolution_blocked():
 
 def test_authorized_owner_resolution_clears_lockout():
     """Authorized owner provides a reason to clear lockout and allow trips."""
-    driver_id = get_or_create_test_driver()
+    headers, owner_id = get_test_owner_info()
+    driver_id = get_or_create_test_driver(owner_id=owner_id)
 
     mq3_serial_reader.warmup_duration_s = 0.0
     mq3_serial_reader.calibration_sample_target = 0
@@ -319,7 +329,6 @@ def test_authorized_owner_resolution_clears_lockout():
     assert mq3_serial_reader.is_locked() is True
 
     client = TestClient(app)
-    headers = get_test_owner_headers()
 
     # Owner resolves with audit reason
     resolve_resp = client.post(
@@ -355,9 +364,9 @@ def test_active_lockout_with_below_threshold_reading_enforces_restricted_session
     - Live metrics cache MUST report risk_level="RESTRICTED" and kss_label="Operation Restricted".
     - Resumes and new starts must continue to be blocked with HTTP 423.
     """
-    driver_id = get_or_create_test_driver()
     client = TestClient(app)
     headers, owner_id = get_test_owner_info()
+    driver_id = get_or_create_test_driver(owner_id=owner_id)
 
     # 1. Start a trip normally before any lockout using owner auth
     create_init = client.post("/sessions/", json={"driver_id": driver_id, "vehicle_id": None}, headers=headers)
