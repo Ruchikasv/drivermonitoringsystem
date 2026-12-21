@@ -31,8 +31,9 @@ apiClient.interceptors.request.use(
     if (!config.baseURL || config.baseURL === 'http://127.0.0.1:8000') {
       config.baseURL = getApiBaseUrl();
     }
-    const isDriverPortal = typeof window !== 'undefined' && window.location?.pathname?.startsWith('/driver');
-    const token = !isDriverPortal ? localStorage.getItem('dms_owner_token') : null;
+    // Always attach the verified owner Bearer token unless using a driver session capability token
+    const hasDriverSessionToken = Boolean(config.params && config.params.token);
+    const token = !hasDriverSessionToken ? localStorage.getItem('dms_owner_token') : null;
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -46,11 +47,13 @@ apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      // If we got 401 and we are not already on login/register/driver pages
-      const path = window.location.pathname;
-      if (!path.startsWith('/owner/login') && !path.startsWith('/owner/register') && !path.startsWith('/driver')) {
-        localStorage.removeItem('dms_owner_token');
-        localStorage.removeItem('dms_owner_profile');
+      const hasDriverSessionToken = Boolean(error.config?.params?.token);
+      if (!hasDriverSessionToken) {
+        const path = window.location.pathname;
+        if (!path.startsWith('/owner/login') && !path.startsWith('/owner/register')) {
+          localStorage.removeItem('dms_owner_token');
+          localStorage.removeItem('dms_owner_profile');
+        }
       }
     }
     const detailMsg = error.response?.data?.detail;

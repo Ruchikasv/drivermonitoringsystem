@@ -16,6 +16,9 @@ export const authService = {
    * Register a new fleet owner account.
    */
   async register(name, email, password) {
+    localStorage.removeItem('dms_owner_token');
+    localStorage.removeItem('dms_owner_profile');
+    sessionStorage.removeItem('dms_cab_owner_id');
     const res = await apiClient.post('/owner/auth/register', { name, email, password });
     if (res.data?.token) {
       localStorage.setItem('dms_owner_token', res.data.token);
@@ -31,6 +34,9 @@ export const authService = {
    * Log in an existing fleet owner.
    */
   async login(email, password) {
+    localStorage.removeItem('dms_owner_token');
+    localStorage.removeItem('dms_owner_profile');
+    sessionStorage.removeItem('dms_cab_owner_id');
     const res = await apiClient.post('/owner/auth/login', { email, password });
     if (res.data?.token) {
       localStorage.setItem('dms_owner_token', res.data.token);
@@ -53,6 +59,7 @@ export const authService = {
     } finally {
       localStorage.removeItem('dms_owner_token');
       localStorage.removeItem('dms_owner_profile');
+      sessionStorage.removeItem('dms_cab_owner_id');
     }
   },
 
@@ -87,22 +94,19 @@ export const authService = {
   },
 
   /**
-   * Driver facial biometric registration.
+   * Driver facial biometric registration (owner_id derived server-side from verified token).
    */
   async registerDriver(driverData) {
-    const res = await apiClient.post('/auth/register', driverData);
+    const { owner_id: _ignored, ...safePayload } = driverData || {};
+    const res = await apiClient.post('/auth/register', safePayload);
     return res.data;
   },
 
   /**
-   * Driver facial biometric authentication scoped to fleet tenant.
+   * Driver facial biometric authentication (owner_id derived server-side from verified token).
    */
-  async authenticateDriver(frameB64, ownerId = null) {
-    const payload = { frame_b64: frameB64 };
-    if (ownerId !== null && ownerId !== undefined && ownerId !== '') {
-      payload.owner_id = Number(ownerId);
-    }
-    const res = await apiClient.post('/auth/authenticate', payload);
+  async authenticateDriver(frameB64) {
+    const res = await apiClient.post('/auth/authenticate', { frame_b64: frameB64 });
     return res.data;
   },
 

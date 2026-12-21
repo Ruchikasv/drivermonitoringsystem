@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authService } from '../services/authService';
 
 const AuthContext = createContext(null);
@@ -7,7 +7,7 @@ export const AuthProvider = ({ children }) => {
   const [owner, setOwner] = useState(() => authService.getCachedProfile());
   const [loading, setLoading] = useState(true);
 
-  const verifyAuth = async () => {
+  const verifyAuth = useCallback(async () => {
     try {
       const profile = await authService.getProfile();
       setOwner(profile);
@@ -18,21 +18,31 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    let mounted = true;
-    if (window.location.pathname.startsWith('/driver')) {
-      if (mounted) setLoading(false);
-      return;
-    }
-    verifyAuth();
-    return () => {
-      mounted = false;
-    };
   }, []);
 
+  useEffect(() => {
+    verifyAuth();
+  }, [verifyAuth]);
+
+  // Keep owner state synchronized when switching accounts across tabs
+  useEffect(() => {
+    const handleStorageChange = (e) => {
+      if (e.key === 'dms_owner_token' || e.key === 'dms_owner_profile') {
+        const cached = authService.getCachedProfile();
+        setOwner(cached);
+        if (e.newValue) {
+          verifyAuth();
+        } else {
+          setOwner(null);
+        }
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, [verifyAuth]);
+
   const login = async (email, password) => {
+    setOwner(null);
     const res = await authService.login(email, password);
     const profile = { owner_id: res.owner_id, name: res.name, email: res.email };
     setOwner(profile);
@@ -40,6 +50,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const register = async (name, email, password) => {
+    setOwner(null);
     const res = await authService.register(name, email, password);
     const profile = { owner_id: res.owner_id, name: res.name, email: res.email };
     setOwner(profile);

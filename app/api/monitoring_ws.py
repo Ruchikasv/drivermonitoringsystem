@@ -752,12 +752,12 @@ async def monitor_stream(
         await websocket.close(code=4003)
         return
 
-    driver = d_repo.get_driver_by_id(session.driver_id)
+    driver = d_repo.get_driver_by_id(session.driver_id, owner_id=session.owner_id)
     driver_name = driver.name if driver else f"Driver #{session.driver_id}"
 
     vehicle_reg = None
     if session.vehicle_id:
-        vehicle = v_repo.get_vehicle_by_id(session.vehicle_id)
+        vehicle = v_repo.get_vehicle_by_id(session.vehicle_id, owner_id=session.owner_id)
         if vehicle:
             vehicle_reg = vehicle.registration_number
 

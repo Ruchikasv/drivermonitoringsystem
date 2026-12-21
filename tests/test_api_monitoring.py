@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.dependencies import get_current_owner
+from app.api.dependencies import get_current_owner, get_optional_owner
 from app.api.main import app
 from app.config import settings
 from app.database.connection import get_connection, init_db
@@ -44,6 +44,7 @@ def client():
     # Override dependencies
     app.dependency_overrides[get_connection] = lambda: conn
     app.dependency_overrides[get_current_owner] = lambda: test_owner
+    app.dependency_overrides[get_optional_owner] = lambda: test_owner
 
     from app.api.monitoring import _get_repo as _get_m_repo
     from app.api.incidents import _get_repo as _get_i_repo
@@ -336,9 +337,9 @@ def test_get_active_sessions_excludes_completed_and_interrupted(client):
     test_client, conn = client
     repo = MonitoringRepository(conn)
 
-    # Seed an extra driver for multi-driver testing
+    # Seed an extra driver for multi-driver testing under the same owner
     d_repo = DriverRepository(conn)
-    d2_id = d_repo.add_driver(name="Second Driver", embedding=np.ones(512, dtype=np.float32))
+    d2_id = d_repo.add_driver(name="Second Driver", embedding=np.ones(512, dtype=np.float32), owner_id=1)
 
     # Session 1 for Driver 1: Completed
     s1_id = repo.create_session(1, 1)

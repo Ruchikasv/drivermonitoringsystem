@@ -75,14 +75,24 @@ class VehicleRepository:
         if not vehicle_type:
             raise ValueError("Vehicle type cannot be empty.")
 
-        existing = self._conn.execute(
-            """
-            SELECT vehicle_id
-            FROM vehicles
-            WHERE LOWER(registration_number) = LOWER(?) AND is_active = 1
-            """,
-            (registration_number,),
-        ).fetchone()
+        if owner_id is not None:
+            existing = self._conn.execute(
+                """
+                SELECT vehicle_id
+                FROM vehicles
+                WHERE LOWER(registration_number) = LOWER(?) AND is_active = 1 AND owner_id = ?
+                """,
+                (registration_number, owner_id),
+            ).fetchone()
+        else:
+            existing = self._conn.execute(
+                """
+                SELECT vehicle_id
+                FROM vehicles
+                WHERE LOWER(registration_number) = LOWER(?) AND is_active = 1
+                """,
+                (registration_number,),
+            ).fetchone()
 
         if existing is not None:
             raise ValueError(
@@ -282,26 +292,46 @@ class VehicleRepository:
         if existing_v is None:
             raise ValueError(f"Vehicle ID {vehicle_id} does not exist.")
 
-        dup = self._conn.execute(
-            """
-            SELECT vehicle_id
-            FROM vehicles
-            WHERE LOWER(registration_number) = LOWER(?) AND vehicle_id != ? AND is_active = 1
-            """,
-            (registration_number, vehicle_id),
-        ).fetchone()
+        if owner_id is not None:
+            dup = self._conn.execute(
+                """
+                SELECT vehicle_id
+                FROM vehicles
+                WHERE LOWER(registration_number) = LOWER(?) AND vehicle_id != ? AND is_active = 1 AND owner_id = ?
+                """,
+                (registration_number, vehicle_id, owner_id),
+            ).fetchone()
+        else:
+            dup = self._conn.execute(
+                """
+                SELECT vehicle_id
+                FROM vehicles
+                WHERE LOWER(registration_number) = LOWER(?) AND vehicle_id != ? AND is_active = 1
+                """,
+                (registration_number, vehicle_id),
+            ).fetchone()
 
         if dup is not None:
             raise ValueError(f"Vehicle registration '{registration_number}' already exists.")
 
-        self._conn.execute(
-            """
-            UPDATE vehicles
-            SET registration_number = ?, model = ?, vehicle_type = ?
-            WHERE vehicle_id = ?
-            """,
-            (registration_number, model, vehicle_type, vehicle_id),
-        )
+        if owner_id is not None:
+            self._conn.execute(
+                """
+                UPDATE vehicles
+                SET registration_number = ?, model = ?, vehicle_type = ?
+                WHERE vehicle_id = ? AND owner_id = ?
+                """,
+                (registration_number, model, vehicle_type, vehicle_id, owner_id),
+            )
+        else:
+            self._conn.execute(
+                """
+                UPDATE vehicles
+                SET registration_number = ?, model = ?, vehicle_type = ?
+                WHERE vehicle_id = ?
+                """,
+                (registration_number, model, vehicle_type, vehicle_id),
+            )
         self._conn.commit()
 
         updated = self.get_vehicle_by_id(vehicle_id, owner_id=owner_id)
@@ -357,8 +387,11 @@ class VehicleRepository:
         # Delete historical assignment links for this vehicle
         self._conn.execute("DELETE FROM driver_vehicle_assignments WHERE vehicle_id = ?", (vehicle_id,))
 
-        # Delete vehicle row
-        self._conn.execute("DELETE FROM vehicles WHERE vehicle_id = ?", (vehicle_id,))
+        # Delete vehicle row (owner-scoped when owner_id is provided)
+        if owner_id is not None:
+            self._conn.execute("DELETE FROM vehicles WHERE vehicle_id = ? AND owner_id = ?", (vehicle_id, owner_id))
+        else:
+            self._conn.execute("DELETE FROM vehicles WHERE vehicle_id = ?", (vehicle_id,))
 
         self._conn.commit()
         return True

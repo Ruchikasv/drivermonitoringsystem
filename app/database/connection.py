@@ -265,13 +265,13 @@ def init_db(conn: Any) -> None:
         """
     )
 
-    # 4. Vehicles
+    # 4. Vehicles (registration_number uniqueness is owner-scoped, not global)
     cursor.execute(
         f"""
         CREATE TABLE IF NOT EXISTS vehicles (
             vehicle_id           {pk_auto},
             owner_id             INTEGER REFERENCES owners(owner_id),
-            registration_number  TEXT    NOT NULL UNIQUE,
+            registration_number  TEXT    NOT NULL,
             model                TEXT    NOT NULL,
             vehicle_type         TEXT    NOT NULL,
             created_at           TEXT    NOT NULL,
@@ -390,6 +390,72 @@ def init_db(conn: Any) -> None:
         r_cols = {row["name"] for row in cursor.execute("PRAGMA table_info(driver_safety_ratings)").fetchall()}
         if "owner_id" not in r_cols:
             cursor.execute("ALTER TABLE driver_safety_ratings ADD COLUMN owner_id INTEGER")
+
+        # Safely drop legacy global UNIQUE constraint on vehicles.registration_number
+        # while preserving all existing vehicle rows, IDs, and owner associations.
+        v_indexes = cursor.execute("PRAGMA index_list(vehicles)").fetchall()
+        has_global_vehicle_unique = any(
+            idx["unique"] == 1 and idx["origin"] == "u" and idx["name"].startswith("sqlite_autoindex_vehicles_")
+            for idx in v_indexes
+        )
+        if has_global_vehicle_unique:
+            cursor.execute("PRAGMA foreign_keys=OFF")
+            cursor.execute(
+                """
+                CREATE TABLE vehicles_migrated (
+                    vehicle_id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                    owner_id             INTEGER REFERENCES owners(owner_id),
+                    registration_number  TEXT    NOT NULL,
+                    model                TEXT    NOT NULL,
+                    vehicle_type         TEXT    NOT NULL,
+                    created_at           TEXT    NOT NULL,
+                    is_active            INTEGER NOT NULL DEFAULT 1,
+                    deleted_at           TEXT
+                )
+                """
+            )
+            cursor.execute(
+                """
+                INSERT INTO vehicles_migrated (
+                    vehicle_id, owner_id, registration_number, model, vehicle_type, created_at, is_active, deleted_at
+                )
+                SELECT vehicle_id, owner_id, registration_number, model, vehicle_type, created_at,
+                       COALESCE(is_active, 1), deleted_at
+                FROM vehicles
+                """
+            )
+            cursor.execute("DROP TABLE vehicles")
+            cursor.execute("ALTER TABLE vehicles_migrated RENAME TO vehicles")
+            cursor.execute("PRAGMA foreign_keys=ON")
+    else:
+        # PostgreSQL: drop global unique constraint on vehicles.registration_number if present
+        try:
+            cursor.execute("ALTER TABLE vehicles DROP CONSTRAINT IF EXISTS vehicles_registration_number_key")
+        except Exception:
+            pass
+
+    # Owner-scoped uniqueness indexes (allow same license/plate across independent owners)
+    try:
+        cursor.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_vehicles_owner_reg_unique
+            ON vehicles (owner_id, LOWER(registration_number))
+            WHERE is_active = 1 AND owner_id IS NOT NULL
+            """
+        )
+    except Exception:
+        pass
+
+    try:
+        cursor.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_drivers_owner_license_unique
+            ON drivers (owner_id, LOWER(license_no))
+            WHERE is_active = 1 AND owner_id IS NOT NULL AND license_no IS NOT NULL AND license_no != ''
+            """
+        )
+    except Exception:
+        pass
 
     # Invariant: Single ACTIVE session per driver
     cursor.execute(

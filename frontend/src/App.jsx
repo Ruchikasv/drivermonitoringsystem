@@ -1,6 +1,6 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import AppLayout from './components/layout/AppLayout';
 
@@ -28,6 +28,11 @@ import DriverMonitoringPage from './pages/driver/DriverMonitoringPage';
 
 import ErrorBoundary from './components/common/ErrorBoundary';
 
+function OwnerScopedLayout() {
+  const { owner } = useAuth();
+  return <AppLayout key={owner?.owner_id ?? 'unauthenticated'} />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -38,7 +43,7 @@ export default function App() {
           <Route path="/owner/login" element={<OwnerLoginPage key="owner-login" />} />
           <Route path="/owner/register" element={<OwnerRegisterPage key="owner-register" />} />
 
-          {/* Driver Cab Portal Routes (Independent layout, driver-facing, no owner login required) */}
+          {/* Driver Cab Portal Routes (Independent layout, driver-facing) */}
           <Route path="/driver" element={<DriverPortalPage />} />
           <Route path="/driver/register" element={<DriverRegisterPage />} />
           <Route path="/driver/auth" element={<DriverAuthPage />} />
@@ -49,7 +54,7 @@ export default function App() {
             path="/"
             element={
               <ProtectedRoute>
-                <AppLayout />
+                <OwnerScopedLayout />
               </ProtectedRoute>
             }
           >

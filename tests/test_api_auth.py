@@ -252,23 +252,37 @@ def test_system_health_and_service_unavailable():
 
 
 def test_auth_register_fails_with_503_if_model_fails():
-    test_client = TestClient(app)
-    import cv2, base64
-    dummy_img = np.zeros((100, 100, 3), dtype=np.uint8)
-    _, buf = cv2.imencode(".jpg", dummy_img)
-    b64_str = base64.b64encode(buf).decode("utf-8")
+    from app.api.dependencies import get_current_owner
+    from app.database.owner_repository import OwnerRecord
+    mock_owner = OwnerRecord(
+        owner_id=1,
+        name="Test Owner",
+        email="owner503@test.com",
+        password_hash="hash",
+        created_at="2026-01-01T00:00:00Z",
+        is_active=1,
+    )
+    app.dependency_overrides[get_current_owner] = lambda: mock_owner
+    try:
+        test_client = TestClient(app)
+        import cv2, base64
+        dummy_img = np.zeros((100, 100, 3), dtype=np.uint8)
+        _, buf = cv2.imencode(".jpg", dummy_img)
+        b64_str = base64.b64encode(buf).decode("utf-8")
 
-    payload = {
-        "name": "Test Driver",
-        "frames_b64": [b64_str],
-    }
+        payload = {
+            "name": "Test Driver",
+            "frames_b64": [b64_str],
+        }
 
-    with patch("app.api.auth.warmup_detector", return_value=False), \
-         patch("app.api.auth._model_ready", False), \
-         patch("app.api.auth._model_error", "Model weights file not found"):
-        res = test_client.post("/auth/register", json=payload)
-        assert res.status_code == 503
-        assert "Face recognition service is unavailable" in res.json()["detail"]
+        with patch("app.api.auth.warmup_detector", return_value=False), \
+             patch("app.api.auth._model_ready", False), \
+             patch("app.api.auth._model_error", "Model weights file not found"):
+            res = test_client.post("/auth/register", json=payload)
+            assert res.status_code == 503
+            assert "Face recognition service is unavailable" in res.json()["detail"]
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_onnx_execution_providers_configuration():

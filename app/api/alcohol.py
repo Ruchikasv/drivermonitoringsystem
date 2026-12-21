@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
-from app.api.dependencies import get_current_owner
+from app.api.dependencies import get_current_owner, get_optional_owner
 from app.database.owner_repository import OwnerRecord
 from app.hardware.alcohol_sensor import mq3_serial_reader
 
@@ -32,24 +32,19 @@ from app.config import settings
 from app.database.connection import get_connection_context
 
 @router.get("/status")
-def get_sensor_status() -> Dict[str, Any]:
+def get_sensor_status(
+    current_owner: Optional[OwnerRecord] = Depends(get_optional_owner),
+) -> Dict[str, Any]:
     """
     Retrieve current MQ-3 serial connection status, state machine phase,
     latest analog/digital reading, reading timestamp, and active lockout details.
     """
     data = mq3_serial_reader.get_latest_reading()
     phone = getattr(settings, "OWNER_CONTACT_PHONE", "") or ""
-    owner_name = None
-    try:
-        with get_connection_context() as conn:
-            row = conn.execute("SELECT name FROM owners WHERE is_active = 1 ORDER BY owner_id ASC LIMIT 1").fetchone()
-            if row:
-                owner_name = row["name"] if hasattr(row, "__getitem__") else row[0]
-    except Exception:
-        pass
+    owner_name = current_owner.name if current_owner else "Fleet Safety Manager"
 
     data["owner_contact"] = {
-        "name": owner_name or "Fleet Safety Manager",
+        "name": owner_name,
         "phone": phone.strip() if phone and phone.strip() else None,
         "phone_configured": bool(phone and phone.strip()),
     }
