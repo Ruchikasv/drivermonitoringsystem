@@ -119,7 +119,7 @@ def env():
 
 
 def test_missing_tenant_context_rejected_safely(env):
-    """Missing or ambiguous tenant context is rejected with HTTP 400."""
+    """Unauthenticated driver auth/registration requests are rejected with 401 and never trust frontend owner_id."""
     client = env["client"]
     from app.api.dependencies import get_current_owner, get_optional_owner
     app.dependency_overrides[get_current_owner] = lambda: None
@@ -131,26 +131,28 @@ def test_missing_tenant_context_rejected_safely(env):
     _, buf = cv2.imencode(".jpg", dummy_img)
     b64_str = base64.b64encode(buf).decode("utf-8")
 
-    # 1. Authenticate without owner_id
-    res = client.post("/auth/authenticate", json={"frame_b64": b64_str})
-    assert res.status_code == 400
-    assert "tenant context" in res.json()["detail"].lower()
+    # 1. Authenticate without owner session (even if spoofed owner_id is sent in body)
+    res = client.post("/auth/authenticate", json={"frame_b64": b64_str, "owner_id": env["owner1"].owner_id})
+    assert res.status_code == 401
 
-    # 2. Register without owner_id
+    # 2. Register without owner session (even if spoofed owner_id is sent in body)
     mock_detector = MagicMock()
     mock_detector.detect_single_face.return_value = DetectedFace(
         bbox=np.array([5, 5, 40, 40]), score=0.95, embedding=np.ones(512, dtype=np.float32)
     )
     with patch("app.api.auth._get_detector", return_value=mock_detector):
-        res = client.post("/auth/register", json={"name": "No Tenant", "frames_b64": [b64_str]})
-        assert res.status_code == 400
-        assert "tenant context" in res.json()["detail"].lower()
+        res = client.post("/auth/register", json={"name": "No Tenant", "frames_b64": [b64_str], "owner_id": env["owner1"].owner_id})
+        assert res.status_code == 401
 
 
 def test_face_isolation_same_face_different_owners(env):
-    """The same physical face registered under two owners never cross-assigns identity."""
+    """The same physical face registered under two owners never cross-assigns identity and ignores spoofed owner_id."""
     client = env["client"]
     emb1 = env["emb1"]
+    from app.api.dependencies import create_access_token
+
+    token_o1 = create_access_token({"sub": str(env["owner1"].owner_id)})
+    token_o2 = create_access_token({"sub": str(env["owner2"].owner_id)})
 
     mock_detector = MagicMock()
     mock_detector.detect_single_face.return_value = DetectedFace(
@@ -163,15 +165,23 @@ def test_face_isolation_same_face_different_owners(env):
     b64_str = base64.b64encode(buf).decode("utf-8")
 
     with patch("app.api.auth._get_detector", return_value=mock_detector):
-        # Authenticate under Owner 1's context
-        res1 = client.post("/auth/authenticate", json={"frame_b64": b64_str, "owner_id": env["owner1"].owner_id})
+        # Authenticate under Owner 1's verified JWT (even if frontend tries spoofing owner_id=owner2)
+        res1 = client.post(
+            "/auth/authenticate",
+            headers={"Authorization": f"Bearer {token_o1}"},
+            json={"frame_b64": b64_str, "owner_id": env["owner2"].owner_id},
+        )
         assert res1.status_code == 200
         data1 = res1.json()
         assert data1["driver_id"] == env["d1_id"]
         assert data1["name"] == "Driver Alpha"
 
-        # Authenticate with the SAME face under Owner 2's context
-        res2 = client.post("/auth/authenticate", json={"frame_b64": b64_str, "owner_id": env["owner2"].owner_id})
+        # Authenticate with the SAME face under Owner 2's verified JWT
+        res2 = client.post(
+            "/auth/authenticate",
+            headers={"Authorization": f"Bearer {token_o2}"},
+            json={"frame_b64": b64_str, "owner_id": env["owner1"].owner_id},
+        )
         assert res2.status_code == 200
         data2 = res2.json()
         assert data2["driver_id"] == env["d_gamma_id"]
@@ -182,6 +192,8 @@ def test_face_isolation_same_face_different_owners(env):
 def test_face_isolation_single_owner_rejection(env):
     """A face registered only under Owner 1 cannot authenticate under Owner 2."""
     client = env["client"]
+    from app.api.dependencies import create_access_token
+    token_o2 = create_access_token({"sub": str(env["owner2"].owner_id)})
 
     # Unique face registered only under Owner 1 (index 10 is 1.0)
     emb_unique = np.zeros(512, dtype=np.float32)
@@ -200,8 +212,12 @@ def test_face_isolation_single_owner_rejection(env):
     b64_str = base64.b64encode(buf).decode("utf-8")
 
     with patch("app.api.auth._get_detector", return_value=mock_detector):
-        # Attempt to authenticate under Owner 2's tenant
-        res = client.post("/auth/authenticate", json={"frame_b64": b64_str, "owner_id": env["owner2"].owner_id})
+        # Attempt to authenticate under Owner 2's verified JWT (even if spoofing owner1 in body)
+        res = client.post(
+            "/auth/authenticate",
+            headers={"Authorization": f"Bearer {token_o2}"},
+            json={"frame_b64": b64_str, "owner_id": env["owner1"].owner_id},
+        )
         assert res.status_code == 401
         assert "not recognised" in res.json()["detail"].lower()
 

@@ -1,42 +1,25 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Camera, ArrowLeft, CheckCircle2, AlertCircle, Loader2, RefreshCw, Truck, ShieldAlert, Building2 } from 'lucide-react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { Camera, ArrowLeft, CheckCircle2, AlertCircle, Loader2, RefreshCw, Truck, ShieldAlert, Building2, Lock } from 'lucide-react';
 import { authService } from '../../services/authService';
 import { monitoringService } from '../../services/monitoringService';
+import { useAuth } from '../../context/AuthContext';
 
 export default function DriverAuthPage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const { owner, loading: authLoading } = useAuth();
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
   const isStartingRef = useRef(false);
   const autoStartTimerRef = useRef(null);
 
-  const [selectedOwnerId, setSelectedOwnerId] = useState(() => {
-    return searchParams.get('owner') || sessionStorage.getItem('dms_cab_owner_id') || '';
-  });
-  const [operators, setOperators] = useState([]);
   const [cameraActive, setCameraActive] = useState(false);
   const [authenticating, setAuthenticating] = useState(false);
   const [startingSession, setStartingSession] = useState(false);
   const [authResult, setAuthResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
-
-  useEffect(() => {
-    const urlOwner = searchParams.get('owner');
-    if (urlOwner) {
-      sessionStorage.setItem('dms_cab_owner_id', urlOwner);
-      setSelectedOwnerId(urlOwner);
-    }
-    authService.getFleetOperators().then((list) => {
-      setOperators(list);
-      if (!urlOwner && !sessionStorage.getItem('dms_cab_owner_id') && list.length === 1) {
-        setSelectedOwnerId(String(list[0].owner_id));
-        sessionStorage.setItem('dms_cab_owner_id', String(list[0].owner_id));
-      }
-    });
-  }, [searchParams]);
 
   // Explicitly release browser camera stream
   const stopCamera = () => {
@@ -77,7 +60,11 @@ export default function DriverAuthPage() {
   };
 
   useEffect(() => {
-    startCamera();
+    if (!authLoading && owner) {
+      startCamera();
+    } else {
+      stopCamera();
+    }
     return () => {
       if (autoStartTimerRef.current) {
         clearTimeout(autoStartTimerRef.current);
@@ -85,15 +72,10 @@ export default function DriverAuthPage() {
       }
       stopCamera();
     };
-  }, []);
+  }, [authLoading, owner?.owner_id]);
 
   const handleAuthenticate = async () => {
-    if (!videoRef.current || !canvasRef.current || authenticating) return;
-
-    if (!selectedOwnerId) {
-      setErrorMsg('Please select your Fleet Operator before authenticating.');
-      return;
-    }
+    if (!videoRef.current || !canvasRef.current || authenticating || !owner) return;
 
     setErrorMsg(null);
     setAuthenticating(true);
@@ -107,7 +89,7 @@ export default function DriverAuthPage() {
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
       const frameB64 = canvas.toDataURL('image/jpeg', 0.85);
-      const res = await authService.authenticateDriver(frameB64, selectedOwnerId);
+      const res = await authService.authenticateDriver(frameB64);
       
       // Stop authentication camera stream immediately upon success
       stopCamera();
@@ -200,7 +182,28 @@ export default function DriverAuthPage() {
       </header>
 
       <main className="max-w-2xl mx-auto w-full my-auto py-6">
-        {authResult ? (
+        {authLoading ? (
+          <div className="flex flex-col items-center justify-center py-20 text-slate-400 gap-3">
+            <Loader2 className="w-8 h-8 animate-spin text-cyan-400" />
+            <span className="text-sm">Verifying Fleet Owner session...</span>
+          </div>
+        ) : !owner ? (
+          <div className="bg-slate-900 border border-amber-500/30 rounded-3xl p-8 max-w-lg mx-auto text-center space-y-4">
+            <div className="w-14 h-14 bg-amber-500/10 text-amber-400 rounded-2xl flex items-center justify-center mx-auto border border-amber-500/20">
+              <Lock className="w-7 h-7" />
+            </div>
+            <h2 className="text-xl font-bold text-white">Fleet Owner Sign-In Required</h2>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              For strict multi-tenant security, driver face matching only searches within the currently signed-in Fleet Owner account.
+            </p>
+            <button
+              onClick={() => navigate('/owner/login', { state: { from: location } })}
+              className="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold rounded-xl transition"
+            >
+              Sign In as Fleet Owner &rarr;
+            </button>
+          </div>
+        ) : authResult ? (
           <div className="bg-slate-900 border border-cyan-500/40 rounded-3xl p-8 sm:p-10 text-center animate-in fade-in zoom-in-95 duration-300">
             <div className="w-16 h-16 bg-cyan-500/10 text-cyan-400 rounded-2xl flex items-center justify-center mx-auto mb-6 border border-cyan-500/20">
               <CheckCircle2 className="w-10 h-10" />
@@ -308,29 +311,14 @@ export default function DriverAuthPage() {
               </button>
             </div>
 
-            {/* Fleet Tenant Context Selector */}
-            {operators.length > 0 && (
-              <div className="w-full mb-4 bg-slate-950 border border-slate-800 rounded-2xl p-3 flex items-center justify-between gap-3 text-xs">
-                <div className="flex items-center gap-2 text-slate-300">
-                  <Building2 className="w-4 h-4 text-cyan-400 shrink-0" />
-                  <span className="font-semibold">Fleet Operator:</span>
+            {/* Verified Fleet Tenant Banner */}
+            {owner && (
+              <div className="w-full mb-4 bg-slate-950 border border-emerald-500/30 rounded-2xl p-3 flex items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2 text-emerald-300">
+                  <Building2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="font-semibold">Authorized Fleet:</span>
                 </div>
-                <select
-                  value={selectedOwnerId}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setSelectedOwnerId(val);
-                    if (val) sessionStorage.setItem('dms_cab_owner_id', val);
-                  }}
-                  className="bg-slate-900 text-slate-100 border border-slate-700 rounded-xl px-3 py-1.5 focus:outline-none focus:border-cyan-500 font-medium text-xs"
-                >
-                  <option value="">-- Select Fleet Operator --</option>
-                  {operators.map((op) => (
-                    <option key={op.owner_id} value={op.owner_id}>
-                      {op.name} (Fleet #{op.owner_id})
-                    </option>
-                  ))}
-                </select>
+                <span className="font-bold text-white">{owner.name}</span>
               </div>
             )}
 

@@ -233,14 +233,24 @@ class MonitoringRepository:
             return False
 
         now = datetime.now(timezone.utc).isoformat()
-        cursor = self._conn.execute(
-            """
-            UPDATE monitoring_sessions
-            SET status = 'PAUSED', pause_started_at = ?
-            WHERE session_id = ? AND status = 'ACTIVE' AND end_time IS NULL
-            """,
-            (now, session_id),
-        )
+        if owner_id is not None:
+            cursor = self._conn.execute(
+                """
+                UPDATE monitoring_sessions
+                SET status = 'PAUSED', pause_started_at = ?
+                WHERE session_id = ? AND owner_id = ? AND status = 'ACTIVE' AND end_time IS NULL
+                """,
+                (now, session_id, owner_id),
+            )
+        else:
+            cursor = self._conn.execute(
+                """
+                UPDATE monitoring_sessions
+                SET status = 'PAUSED', pause_started_at = ?
+                WHERE session_id = ? AND status = 'ACTIVE' AND end_time IS NULL
+                """,
+                (now, session_id),
+            )
         self._conn.commit()
         return cursor.rowcount > 0
 
@@ -268,14 +278,24 @@ class MonitoringRepository:
 
         total_paused = float(session.total_paused_seconds or 0.0) + additional_paused
 
-        cursor = self._conn.execute(
-            """
-            UPDATE monitoring_sessions
-            SET status = 'ACTIVE', pause_started_at = NULL, total_paused_seconds = ?
-            WHERE session_id = ? AND status = 'PAUSED' AND end_time IS NULL
-            """,
-            (round(total_paused, 2), session_id),
-        )
+        if owner_id is not None:
+            cursor = self._conn.execute(
+                """
+                UPDATE monitoring_sessions
+                SET status = 'ACTIVE', pause_started_at = NULL, total_paused_seconds = ?
+                WHERE session_id = ? AND owner_id = ? AND status = 'PAUSED' AND end_time IS NULL
+                """,
+                (round(total_paused, 2), session_id, owner_id),
+            )
+        else:
+            cursor = self._conn.execute(
+                """
+                UPDATE monitoring_sessions
+                SET status = 'ACTIVE', pause_started_at = NULL, total_paused_seconds = ?
+                WHERE session_id = ? AND status = 'PAUSED' AND end_time IS NULL
+                """,
+                (round(total_paused, 2), session_id),
+            )
         self._conn.commit()
         return cursor.rowcount > 0
 
@@ -458,10 +478,16 @@ class MonitoringRepository:
                 except Exception:
                     pass
 
-        cursor = self._conn.execute(
-            "UPDATE monitoring_incidents SET evidence_path = NULL WHERE incident_id = ?",
-            (incident_id,),
-        )
+        if owner_id is not None:
+            cursor = self._conn.execute(
+                "UPDATE monitoring_incidents SET evidence_path = NULL WHERE incident_id = ? AND owner_id = ?",
+                (incident_id, owner_id),
+            )
+        else:
+            cursor = self._conn.execute(
+                "UPDATE monitoring_incidents SET evidence_path = NULL WHERE incident_id = ?",
+                (incident_id,),
+            )
         self._conn.commit()
         return cursor.rowcount > 0
 
@@ -502,13 +528,22 @@ class MonitoringRepository:
             if "owner_id" in keys:
                 owner_id = d_row["owner_id"]
 
-        total_sessions = self._conn.execute(
-            "SELECT COUNT(*) FROM monitoring_sessions WHERE driver_id = ?", (driver_id,)
-        ).fetchone()[0]
-
-        rows = self._conn.execute(
-            "SELECT event_type FROM monitoring_incidents WHERE driver_id = ?", (driver_id,)
-        ).fetchall()
+        if owner_id is not None:
+            total_sessions = self._conn.execute(
+                "SELECT COUNT(*) FROM monitoring_sessions WHERE driver_id = ? AND owner_id = ?",
+                (driver_id, owner_id),
+            ).fetchone()[0]
+            rows = self._conn.execute(
+                "SELECT event_type FROM monitoring_incidents WHERE driver_id = ? AND owner_id = ?",
+                (driver_id, owner_id),
+            ).fetchall()
+        else:
+            total_sessions = self._conn.execute(
+                "SELECT COUNT(*) FROM monitoring_sessions WHERE driver_id = ?", (driver_id,)
+            ).fetchone()[0]
+            rows = self._conn.execute(
+                "SELECT event_type FROM monitoring_incidents WHERE driver_id = ?", (driver_id,)
+            ).fetchall()
 
         total_incidents = len(rows)
         critical_incidents = sum(1 for r in rows if r["event_type"] == "critical")

@@ -69,15 +69,15 @@ export default function DriversPage() {
 
   return (
     <div className="space-y-6">
-      {/* Notice Banner explaining Phase 1 Backend Connection */}
+      {/* Owner-Scoped Fleet Notice */}
       <div className="p-4 rounded-xl bg-blue-50 border border-blue-100 flex items-start gap-3 text-xs text-blue-900">
         <ShieldCheck className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
         <div>
           <span className="font-bold text-sm block text-blue-950">
-            Phase 1 Facial Authentication Verified Driver: Ruchika (ID #1)
+            Owner-Scoped Biometric Fleet Registry ({drivers.length} Active {drivers.length === 1 ? 'Driver' : 'Drivers'})
           </span>
           <p className="mt-0.5 text-blue-800">
-            Driver ID #1 (Ruchika) is registered in the SQLite biometric database. The UI is connected to query and display registered fleet records alongside commercial tracking data.
+            Showing drivers enrolled exclusively under your authenticated fleet owner account.
           </p>
         </div>
       </div>

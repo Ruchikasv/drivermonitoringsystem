@@ -188,14 +188,24 @@ class DriverRepository:
         updated_email = email if email is not None else existing.email
         updated_license = license_no if license_no is not None else existing.license_no
 
-        cursor = self._conn.execute(
-            """
-            UPDATE drivers
-            SET name = ?, phone = ?, email = ?, license_no = ?
-            WHERE driver_id = ? AND is_active = 1
-            """,
-            (updated_name, updated_phone, updated_email, updated_license, driver_id),
-        )
+        if owner_id is not None:
+            cursor = self._conn.execute(
+                """
+                UPDATE drivers
+                SET name = ?, phone = ?, email = ?, license_no = ?
+                WHERE driver_id = ? AND is_active = 1 AND owner_id = ?
+                """,
+                (updated_name, updated_phone, updated_email, updated_license, driver_id, owner_id),
+            )
+        else:
+            cursor = self._conn.execute(
+                """
+                UPDATE drivers
+                SET name = ?, phone = ?, email = ?, license_no = ?
+                WHERE driver_id = ? AND is_active = 1
+                """,
+                (updated_name, updated_phone, updated_email, updated_license, driver_id),
+            )
         self._conn.commit()
         return cursor.rowcount > 0
 
@@ -244,16 +254,28 @@ class DriverRepository:
         # 3. Wipe biometric face_embedding and mark is_active = 0 with deleted_at timestamp
         # Note: Historical trips, incidents, evidence files, and safety audit history are
         # strictly preserved for fleet compliance and safety regulations.
-        cursor = self._conn.execute(
-            """
-            UPDATE drivers
-            SET is_active = 0,
-                face_embedding = NULL,
-                deleted_at = ?
-            WHERE driver_id = ?
-            """,
-            (now, driver_id),
-        )
+        if owner_id is not None:
+            cursor = self._conn.execute(
+                """
+                UPDATE drivers
+                SET is_active = 0,
+                    face_embedding = NULL,
+                    deleted_at = ?
+                WHERE driver_id = ? AND owner_id = ?
+                """,
+                (now, driver_id, owner_id),
+            )
+        else:
+            cursor = self._conn.execute(
+                """
+                UPDATE drivers
+                SET is_active = 0,
+                    face_embedding = NULL,
+                    deleted_at = ?
+                WHERE driver_id = ?
+                """,
+                (now, driver_id),
+            )
 
         self._conn.commit()
         return cursor.rowcount > 0

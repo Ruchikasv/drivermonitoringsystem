@@ -139,15 +139,56 @@ app.include_router(alcohol_router)
 
 
 import os
+from fastapi import Depends, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from app.api.dependencies import get_current_owner
 from app.config import settings
+from app.database.owner_repository import OwnerRecord
 
 # ---------------------------------------------------------------------------
-# Static Evidence Screenshot Mount
+# Owner-Scoped Evidence Access (replaces public StaticFiles mount)
 # ---------------------------------------------------------------------------
 evidence_dir = os.path.join(str(settings.PROJECT_ROOT), "app", "evidence")
 os.makedirs(evidence_dir, exist_ok=True)
-app.mount("/evidence", StaticFiles(directory=evidence_dir), name="evidence")
+
+
+@app.get("/evidence/{file_path:path}")
+def get_scoped_evidence_file(
+    file_path: str,
+    conn=Depends(get_connection),
+    current_owner: OwnerRecord = Depends(get_current_owner),
+):
+    """Serve an evidence file only if it belongs to an incident owned by current_owner."""
+    clean_name = os.path.basename(file_path)
+    if not clean_name:
+        raise HTTPException(status_code=404, detail="Evidence file not found")
+
+    row = conn.execute(
+        """
+        SELECT evidence_path
+        FROM monitoring_incidents
+        WHERE owner_id = ?
+          AND evidence_path IS NOT NULL
+          AND (evidence_path = ? OR evidence_path LIKE ?)
+        LIMIT 1
+        """,
+        (current_owner.owner_id, f"data/evidence/{clean_name}", f"%/{clean_name}"),
+    ).fetchone()
+
+    if not row:
+        raise HTTPException(status_code=404, detail="Evidence file not found")
+
+    candidates = [
+        os.path.join(str(settings.PROJECT_ROOT), row["evidence_path"]),
+        os.path.join(str(settings.EVIDENCE_DIR), clean_name),
+        os.path.join(evidence_dir, clean_name),
+    ]
+    for candidate in candidates:
+        if os.path.isfile(candidate):
+            return FileResponse(candidate, media_type="image/jpeg")
+
+    raise HTTPException(status_code=404, detail="Evidence file not found on disk")
 
 # ---------------------------------------------------------------------------
 # Static Demo Videos Mount
